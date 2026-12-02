@@ -100,6 +100,10 @@
                   ],
                   "type": "object",
                   "additionalProperties": false
+                },
+                "useDefaultAzureCredentials": {
+                  "description": "Use the default Azure authentication flow, which includes DefaultAzureCredential.\nThis allows authentication using environment variables and managed identities.",
+                  "type": "boolean"
                 }
               },
               "type": "object",
@@ -116,11 +120,13 @@
                   "type": "array"
                 },
                 "compression": {
-                  "description": "Compress a backup file (a tar file per tablespace) while streaming it\nto the object store. Available options are empty string (no\ncompression, default), `gzip`, `bzip2`, and `snappy`.",
+                  "description": "Compress a backup file (a tar file per tablespace) while streaming it\nto the object store. Available options are empty string (no\ncompression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.",
                   "enum": [
                     "bzip2",
                     "gzip",
-                    "snappy"
+                    "lz4",
+                    "snappy",
+                    "zstd"
                   ],
                   "type": "string"
                 },
@@ -141,6 +147,13 @@
                   "format": "int32",
                   "minimum": 1,
                   "type": "integer"
+                },
+                "restoreAdditionalCommandArgs": {
+                  "description": "Additional arguments that can be appended to the 'barman-cloud-restore'\ncommand-line invocation. These arguments provide flexibility to customize\nthe data restore process further, according to specific requirements or\nconfigurations.\n\nExample:\nIn a scenario where specialized restore options are required, such as setting\na specific read timeout or defining custom behavior, users can use this field\nto specify additional command arguments.\n\nNote:\nIt's essential to ensure that the provided arguments are valid and supported\nby the 'barman-cloud-restore' command, to avoid potential errors or unintended\nbehavior during execution.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 }
               },
               "type": "object",
@@ -211,6 +224,15 @@
               "description": "HistoryTags is a list of key value pairs that will be passed to the\nBarman --history-tags option.",
               "type": "object"
             },
+            "s3AddressingStyle": {
+              "description": "How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),\n`path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).\nRequires s3Credentials and Barman 3.18 or later.",
+              "enum": [
+                "auto",
+                "virtual",
+                "path"
+              ],
+              "type": "string"
+            },
             "s3Credentials": {
               "description": "The credentials to use to upload data to S3",
               "properties": {
@@ -277,6 +299,25 @@
                 },
                 "sessionToken": {
                   "description": "The references to the session key",
+                  "properties": {
+                    "key": {
+                      "description": "The key to select",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name of the referent.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name"
+                  ],
+                  "type": "object",
+                  "additionalProperties": false
+                },
+                "sseCustomerKey": {
+                  "description": "Reference to the secret holding the key for Server-Side Encryption with\nCustomer-provided keys (SSE-C): a base64-encoded 256-bit AES key.\nbarman-cloud uses it to encrypt the objects it uploads and to read them\nback. Meant for S3-compatible providers that only support SSE-C\n(e.g. Hetzner Object Storage). Cannot be combined with `encryption`.\nWorks with any authentication method. Changing the key makes the\nexisting objects unreadable: use a new `destinationPath` or `serverName`.",
                   "properties": {
                     "key": {
                       "description": "The key to select",
@@ -366,6 +407,24 @@
               "message": "use the 'serverName' plugin parameter in the Cluster resource",
               "reason": "FieldValueForbidden",
               "rule": "!has(self.serverName)"
+            },
+            {
+              "fieldPath": ".data.encryption",
+              "message": "cannot be used together with s3Credentials.sseCustomerKey",
+              "reason": "FieldValueForbidden",
+              "rule": "!has(self.s3Credentials) || !has(self.s3Credentials.sseCustomerKey) || !has(self.data) || !has(self.data.encryption)"
+            },
+            {
+              "fieldPath": ".wal.encryption",
+              "message": "cannot be used together with s3Credentials.sseCustomerKey",
+              "reason": "FieldValueForbidden",
+              "rule": "!has(self.s3Credentials) || !has(self.s3Credentials.sseCustomerKey) || !has(self.wal) || !has(self.wal.encryption)"
+            },
+            {
+              "fieldPath": ".s3AddressingStyle",
+              "message": "s3AddressingStyle requires s3Credentials",
+              "reason": "FieldValueForbidden",
+              "rule": "!has(self.s3AddressingStyle) || has(self.s3Credentials)"
             }
           ],
           "additionalProperties": false
@@ -373,13 +432,27 @@
         "instanceSidecarConfiguration": {
           "description": "The configuration for the sidecar that runs in the instance pods",
           "properties": {
+            "additionalContainerArgs": {
+              "description": "AdditionalContainerArgs is an optional list of command-line arguments\nto be passed to the sidecar container when it starts.\nThe provided arguments are appended to the container\u2019s default arguments.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "x-kubernetes-validations": [
+                {
+                  "message": "do not set --log-level in additionalContainerArgs; use spec.instanceSidecarConfiguration.logLevel",
+                  "reason": "FieldValueForbidden",
+                  "rule": "!self.exists(a, a.startsWith('--log-level'))"
+                }
+              ]
+            },
             "env": {
               "description": "The environment to be explicitly passed to the sidecar",
               "items": {
                 "description": "EnvVar represents an environment variable present in a Container.",
                 "properties": {
                   "name": {
-                    "description": "Name of the environment variable. Must be a C_IDENTIFIER.",
+                    "description": "Name of the environment variable.\nMay consist of any printable ASCII characters except '='.",
                     "type": "string"
                   },
                   "value": {
@@ -393,7 +466,7 @@
                         "description": "Selects a key of a ConfigMap.",
                         "properties": {
                           "key": {
-                            "description": "The key to select.",
+                            "description": "The key to select from the ConfigMap's Data field.\nKeys in the BinaryData field are not currently propagated to container env vars.",
                             "type": "string"
                           },
                           "name": {
@@ -427,6 +500,36 @@
                         },
                         "required": [
                           "fieldPath"
+                        ],
+                        "type": "object",
+                        "x-kubernetes-map-type": "atomic",
+                        "additionalProperties": false
+                      },
+                      "fileKeyRef": {
+                        "description": "FileKeyRef selects a key of the env file.\nRequires the EnvFiles feature gate to be enabled.",
+                        "properties": {
+                          "key": {
+                            "description": "The key within the env file. An invalid key will prevent the pod from starting.\nThe keys defined within a source may consist of any printable ASCII characters except '='.\nDuring Alpha stage of the EnvFiles feature gate, the key size is limited to 128 characters.",
+                            "type": "string"
+                          },
+                          "optional": {
+                            "default": false,
+                            "description": "Specify whether the file or its key must be defined. If the file or key\ndoes not exist, then the env var is not published.\nIf optional is set to true and the specified key does not exist,\nthe environment variable will not be set in the Pod's containers.\n\nIf optional is set to false and the specified key does not exist,\nan error will be returned during Pod creation.",
+                            "type": "boolean"
+                          },
+                          "path": {
+                            "description": "The path within the volume from which to select the file.\nMust be relative and may not contain the '..' path or start with '..'.",
+                            "type": "string"
+                          },
+                          "volumeName": {
+                            "description": "The name of the volume mount containing the env file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "path",
+                          "volumeName"
                         ],
                         "type": "object",
                         "x-kubernetes-map-type": "atomic",
@@ -501,11 +604,23 @@
               },
               "type": "array"
             },
+            "logLevel": {
+              "default": "info",
+              "description": "The log level for PostgreSQL instances. Valid values are: `error`, `warning`, `info` (default), `debug`, `trace`",
+              "enum": [
+                "error",
+                "warning",
+                "info",
+                "debug",
+                "trace"
+              ],
+              "type": "string"
+            },
             "resources": {
               "description": "Resources define cpu/memory requests and limits for the sidecar that runs in the instance pods.",
               "properties": {
                 "claims": {
-                  "description": "Claims lists the names of resources, defined in spec.resourceClaims,\nthat are used by this container.\n\nThis is an alpha field and requires enabling the\nDynamicResourceAllocation feature gate.\n\nThis field is immutable. It can only be set for containers.",
+                  "description": "Claims lists the names of resources, defined in spec.resourceClaims,\nthat are used by this container.\n\nThis field depends on the\nDynamicResourceAllocation feature gate.\n\nThis field is immutable. It can only be set for containers.",
                   "items": {
                     "description": "ResourceClaim references one entry in PodSpec.ResourceClaims.",
                     "properties": {
@@ -599,7 +714,12 @@
                 "format": "date-time",
                 "type": "string"
               },
-              "lastSuccussfulBackupTime": {
+              "lastFailedBackupTime": {
+                "description": "The last failed backup time",
+                "format": "date-time",
+                "type": "string"
+              },
+              "lastSuccessfulBackupTime": {
                 "description": "The last successful backup time",
                 "format": "date-time",
                 "type": "string"

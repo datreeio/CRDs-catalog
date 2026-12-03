@@ -16,7 +16,7 @@
       "description": "GatewayConfigSpec defines the desired state of GatewayConfig",
       "properties": {
         "authLifetime": {
-          "description": "AuthLifetime defines the lifetime of \"longterm\" authentication credentials in seconds.",
+          "description": "AuthLifetime defines the lifetime of \"ephemeral\" authentication credentials in seconds.",
           "format": "int32",
           "type": "integer"
         },
@@ -59,9 +59,9 @@
           "additionalProperties": false
         },
         "authType": {
-          "default": "plaintext",
-          "description": "AuthType is the type of the STUN/TURN authentication mechanism.",
-          "pattern": "^plaintext|static|longterm|ephemeral|timewindowed$",
+          "default": "static",
+          "description": "AuthType is the type of the STUN/TURN authentication mechanism: \"static\" for a fixed\nusername/password pair, \"ephemeral\" for time-windowed credentials derived from a shared\nsecret, or \"none\" for no authentication.",
+          "pattern": "^(static|ephemeral|none)$",
           "type": "string"
         },
         "dataplane": {
@@ -73,7 +73,14 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "LoadBalancerServiceAnnotations is a list of annotations that will go into the\nLoadBalancer services created automatically by the operator to wrap Gateways.\n\nNOTE: removing annotations from a GatewayConfig will not result in the removal of the\ncorresponding annotations from the LoadBalancer service, in order to prevent the\naccidental removal of an annotation installed there by Kubernetes or the cloud\nprovider. If you really want to remove an annotation, do this manually or simply remove\nall Gateways (which will remove the corresponding LoadBalancer services), update the\nGatewayConfig and then recreate the Gateways, so that the newly created LoadBalancer\nservices will contain the required annotations.",
+          "description": "LoadBalancerServiceAnnotations is a list of annotations that will go into the\nLoadBalancer services created automatically by the operator to wrap Gateways.\n\nInvalid annotations are ignored. Removing an annotation from the GatewayConfig (or the\nGateway) removes it from the LoadBalancer services as well: the operator keeps track of\nthe annotations it has added in the \"stunner.l7mp.io/managed-annotations\" annotation and\nprunes only those, so annotations installed on the service by Kubernetes, the cloud\nprovider or other actors are left intact. Annotations added before the operator started\ntracking them are not tracked, remove these manually.",
+          "type": "object"
+        },
+        "loadBalancerServiceLabels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "LoadBalancerServiceLabels is a list of labels that will go into the LoadBalancer services\ncreated automatically by the operator to wrap Gateways.\n\nLabels managed by the operator (e.g., the owned-by and related-gateway labels) always take\nprecedence, a user-defined label with the same key will be ignored. Removing a label from\nthe GatewayConfig removes it from the LoadBalancer services as well: the operator keeps\ntrack of the labels it has added in the \"stunner.l7mp.io/managed-labels\" annotation and\nprunes only those, so labels set on the service by other actors are left intact.",
           "type": "object"
         },
         "logLevel": {
@@ -81,7 +88,7 @@
           "type": "string"
         },
         "password": {
-          "description": "Password defines the `password` credential for \"plaintext\" authentication.",
+          "description": "Password defines the `password` credential for \"static\" authentication.",
           "pattern": "^[A-Za-z0-9!#$%&'*+\\-.^_\\x60|~]+$",
           "type": "string"
         },
@@ -92,15 +99,15 @@
           "type": "string"
         },
         "sharedSecret": {
-          "description": "SharedSecret defines the shared secret to be used for \"longterm\" authentication.",
+          "description": "SharedSecret defines the shared secret to be used for \"ephemeral\" authentication.",
           "type": "string"
         },
         "stunMode": {
-          "description": "STUNMode toggles STUN-server mode. In this mode only STUN binding requests are handled,\nbut no TURN allocations are allowed by the gateway. This is useful to prevent a DDoS\nvector when STUNner is deployed as a user-facing STUN server, where a client creates and\nremoves empty allocations in a fast loop to overload the TURN server. When STUN-mode is\nenabled TURN credentials are optional and ignored even if provided, otherwise TURN\ncredentials are mandatory. Default is false, which disables pure-STUN mode. Not\nsupported in the free tier.",
+          "description": "STUNMode toggles STUN-server mode. In this mode only STUN binding requests are handled,\nbut no TURN allocations are allowed by the gateway. This is useful to prevent a DDoS\nvector when STUNner is deployed as a user-facing STUN server, where a client creates and\nremoves empty allocations in a fast loop to overload the TURN server. When STUN-mode is\nenabled TURN credentials are optional and ignored even if provided, otherwise TURN\ncredentials are mandatory. Default is false, which disables pure-STUN mode.",
           "type": "boolean"
         },
         "userName": {
-          "description": "Username defines the `username` credential for \"plaintext\" authentication.",
+          "description": "Username defines the `username` credential for \"static\" authentication.",
           "pattern": "^[A-Za-z0-9!#$%&'*+\\-.^_\\x60|~]+$",
           "type": "string"
         },

@@ -15,20 +15,20 @@
       "description": "Spec describes the desired state of the PeerRelay.\nMore info:\nhttps://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status",
       "properties": {
         "aws": {
-          "description": "AWS contains configuration for pinning each replica to a specific AWS Elastic IP and subnet. Only meaningful\nwhen running on EKS with the AWS Load Balancer Controller. When set, the per-replica values override any\naws-load-balancer-eip-allocations or aws-load-balancer-subnets values supplied via spec.service.annotations.",
+          "description": "AWS pins each replica to an AWS Elastic IP and subnet. It applies only on EKS with the AWS Load Balancer\nController. Leave it unset unless the peer relays must be reachable on addresses you control. When set,\nyou must also pin the pods to one availability zone, as ElasticIPs describes. If unset, each load\nbalancer spans every zone the controller finds, and the replica is reachable in any zone. See\nhttps://tailscale.com/docs/kubernetes-operator/peer-relay.",
           "properties": {
             "elasticIPs": {
-              "description": "ElasticIPs pins each replica to a specific AWS EIP allocation and subnet. Only meaningful when Network Load\nBalancers are provisioned by the AWS Load Balancer Controller. ElasticIPs supplies one allocation-subnet pair\nper replica: replica N uses ElasticIPs[N]. The list must be at least as long as spec.replicas so every replica\nhas a distinct EIP; extra entries are permitted so that scale-up doesn't immediately trip validation.\n\nWhen set, the reconciler stamps\nservice.beta.kubernetes.io/aws-load-balancer-eip-allocations and\nservice.beta.kubernetes.io/aws-load-balancer-subnets on each per-replica Service, overriding any values in\nspec.service.annotations.",
+              "description": "ElasticIPs lists one Elastic IP allocation and subnet for each replica. Replica N uses entry N. The list\nmust have at least spec.replicas entries. Extra entries are allowed so that a scale-up does not fail\nvalidation.\n\nA load balancer only forwards to pods in the availability zone of its subnet. A pod scheduled into\nanother zone, for example after a reschedule, is unreachable on its Elastic IP but still appears healthy.\nTo prevent this, use subnets in one zone. Then pin the pods to that zone with a ProxyClass that sets\nspec.statefulSet.pod.nodeSelector to topology.kubernetes.io/zone. A ProxyClass applies to every replica,\nso this removes the zone redundancy of multiple replicas.\n\nThese values override the service.beta.kubernetes.io/aws-load-balancer-eip-allocations and\nservice.beta.kubernetes.io/aws-load-balancer-subnets annotations in spec.service.annotations.",
               "items": {
-                "description": "PeerRelayAWSElasticIP pairs an EIP allocation with the subnet in the same AZ.",
+                "description": "PeerRelayAWSElasticIP pairs an EIP allocation with the subnet it is attached to.",
                 "properties": {
                   "allocationID": {
-                    "description": "AllocationID is the AWS EIP allocation ID (e.g. eipalloc-0123abcd) whose public IP this replica is reachable\non. Stamped as service.beta.kubernetes.io/aws-load-balancer-eip-allocations on the replica's Service.",
+                    "description": "AllocationID is the AWS Elastic IP allocation ID for this replica, for example eipalloc-0123abcd. The\noperator sets it as the service.beta.kubernetes.io/aws-load-balancer-eip-allocations annotation on the\nService of the replica.",
                     "pattern": "^eipalloc-[0-9a-f]+$",
                     "type": "string"
                   },
                   "subnetID": {
-                    "description": "SubnetID is the AWS subnet in the same availability zone as AllocationID (e.g. subnet-0123abcd). Stamped as\nservice.beta.kubernetes.io/aws-load-balancer-subnets on the replica's Service so the NLB is provisioned in\nthe same AZ as the EIP.",
+                    "description": "SubnetID is the public AWS subnet for the load balancer of this replica, for example subnet-0123abcd. The\nElastic IP takes the availability zone of this subnet. The operator sets it as the\nservice.beta.kubernetes.io/aws-load-balancer-subnets annotation on the Service of the replica.",
                     "pattern": "^subnet-[0-9a-f]+$",
                     "type": "string"
                   }
@@ -52,37 +52,76 @@
           "additionalProperties": false
         },
         "hostnamePrefix": {
-          "description": "HostnamePrefix specifies the hostname prefix for each\nreplica. Each device will have the integer number\nfrom its StatefulSet pod appended to this prefix to form the full hostname.\nHostnamePrefix can contain lower case letters, numbers and dashes, it\nmust not start with a dash and must be between 1 and 62 characters long.",
+          "description": "HostnamePrefix is the hostname prefix for each replica. The operator appends the replica index to form\nthe full hostname, for example my-relay-0. If unset, the operator uses the PeerRelay name. The prefix can\ncontain lowercase letters, numbers, and dashes. It must not start with a dash and must be 1 to 62\ncharacters long.",
           "pattern": "^[a-z0-9][a-z0-9-]{0,61}$",
           "type": "string"
         },
         "proxyClass": {
-          "description": "ProxyClass is the name of the ProxyClass custom resource that\ncontains configuration options that should be applied to the\nresources created for this PeerRelay. If unset, the operator will\ncreate resources with the default configuration.",
+          "description": "ProxyClass is the name of a ProxyClass to apply to the resources the operator creates for this PeerRelay.\nIf unset, the operator uses the default configuration.",
           "type": "string"
         },
         "replicas": {
           "default": 1,
-          "description": "Replicas specifies how many devices to create. Set this to enable\nhigh availability for peer relays.\nhttps://tailscale.com/kb/1115/high-availability. Defaults to 1.",
+          "description": "Replicas is the number of peer relay devices to run. Run more than one for high availability. Defaults\nto 1. See https://tailscale.com/kb/1115/high-availability.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
         },
         "service": {
-          "description": "Service contains configuration values to modify the LoadBalancer service used to expose the peer relay.",
+          "description": "Service configures the LoadBalancer Service that the operator creates for each replica.",
           "properties": {
             "annotations": {
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "Annotations to apply to the LoadBalancer service. Any annotations that conflict with those used by known\ncloud providers to ensure IP addresses rather than DNS names are ignored.",
+              "description": "Annotations to apply to the LoadBalancer Service. The operator sets some cloud provider annotations so\nthat the Service gets a public IP address. These annotations override any conflicting value set here.\n\nThe operator sets service.beta.kubernetes.io/aws-load-balancer-ip-address-type to ipv4 unless it is set\nhere. Set it to dualstack on an IPv6 EKS cluster. When it is dualstack, the operator also sets\nservice.beta.kubernetes.io/aws-load-balancer-enable-prefix-for-ipv6-source-nat to on unless it is set here.",
               "type": "object"
+            },
+            "ipFamilies": {
+              "description": "IPFamilies sets spec.ipFamilies on each LoadBalancer Service. If unset, the cluster default applies. The\nvalue must agree with IPFamilyPolicy.",
+              "items": {
+                "description": "IPFamily represents the IP Family (IPv4 or IPv6). This type is used\nto express the family of an IP expressed by a type (e.g. service.spec.ipFamilies).",
+                "enum": [
+                  "IPv4",
+                  "IPv6"
+                ],
+                "type": "string"
+              },
+              "maxItems": 2,
+              "type": "array",
+              "x-kubernetes-list-type": "atomic"
+            },
+            "ipFamilyPolicy": {
+              "description": "IPFamilyPolicy sets spec.ipFamilyPolicy on each LoadBalancer Service. If unset, the cluster default\napplies. Set RequireDualStack on a dual-stack cluster to get a load balancer with both IPv4 and IPv6\naddresses. On EKS, use the service.beta.kubernetes.io/aws-load-balancer-ip-address-type annotation\ninstead.",
+              "enum": [
+                "SingleStack",
+                "PreferDualStack",
+                "RequireDualStack"
+              ],
+              "type": "string"
+            },
+            "port": {
+              "default": 41641,
+              "description": "Port is the UDP port that each replica listens on and that its LoadBalancer Service exposes. The two\nports are always equal because the relay advertises address:port to peers. Changing the port briefly\ninterrupts relay traffic while the load balancer updates. Defaults to 41641.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           "type": "object",
           "additionalProperties": false
         },
+        "staticEndpoints": {
+          "description": "StaticEndpoints lists extra address:port pairs where every replica is reachable from outside the\ncluster, for example the public side of a NAT or firewall. The operator adds each entry to every replica\nin status.endpoints and advertises it to peers. If an entry has the same address as a load balancer, the\nport of the entry replaces the port of the load balancer. An address can appear in only one entry. Write\neach entry as an IP address and port, for example 203.0.113.1:41641. Put IPv6 addresses in brackets, for\nexample [2001:db8::1]:41641.",
+          "items": {
+            "pattern": "^(\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:.]+\\]):\\d{1,5}$",
+            "type": "string"
+          },
+          "type": "array",
+          "x-kubernetes-list-type": "set"
+        },
         "tags": {
-          "description": "Tags that the Tailscale node will be tagged with.\nDefaults to [tag:k8s].\nTo autoapprove the device defined by a PeerRelay,\nyou can configure Tailscale ACLs to give these tags the necessary\npermissions.\nSee https://tailscale.com/kb/1337/acl-syntax#autoapprovers.\nIf you specify custom tags here, you must also make the operator an owner of these tags.\nSee  https://tailscale.com/kb/1236/kubernetes-operator/#setting-up-the-kubernetes-operator.\nTags cannot be changed once a PeerRelay node has been created.\nTag values must be in form ^tag:[a-zA-Z][a-zA-Z0-9-]*$.",
+          "description": "Tags to apply to each peer relay device. Defaults to [tag:k8s]. If you set custom tags, the operator must\nbe an owner of each tag. You cannot change the tags after the operator creates the device. Each tag must\nmatch ^tag:[a-zA-Z][a-zA-Z0-9-]*$. See https://tailscale.com/docs/kubernetes-operator/peer-relay.",
           "items": {
             "pattern": "^tag:[a-zA-Z][a-zA-Z0-9-]*$",
             "type": "string"
@@ -90,7 +129,7 @@
           "type": "array"
         },
         "tailnet": {
-          "description": "Tailnet specifies the tailnet this PeerRelay should join. If blank, the default tailnet is used. When set, this\nname must match that of a valid Tailnet resource. This field is immutable and cannot be changed once set.",
+          "description": "Tailnet is the name of the Tailnet resource for the tailnet this PeerRelay joins. If unset, the operator\nuses the default tailnet. You cannot change this field after you set it.",
           "type": "string",
           "x-kubernetes-validations": [
             {
@@ -172,11 +211,11 @@
           "x-kubernetes-list-type": "map"
         },
         "endpoints": {
-          "description": "Endpoints lists the public address:port pairs each peer relay replica is reachable on. There is one entry\nper replica whose LoadBalancer Service has been assigned a public address; entries appear as the underlying\ncloud provisions each Service.",
+          "description": "Endpoints lists the public address:port pairs where each replica is reachable. The operator adds entries\nas the cloud provisions each Service. A replica has one entry for each address of its load balancer. A\nload balancer has more than one address when it spans several availability zones or both address\nfamilies. Every replica also has one entry for each entry in spec.staticEndpoints.",
           "items": {
             "properties": {
               "address": {
-                "description": "Address is the public IP or hostname the cloud has allocated for this replica's LoadBalancer Service.\nPeers reach this relay by connecting to Address:Port over UDP.",
+                "description": "Address is a public IP address of the load balancer for this replica, or an address from\nspec.staticEndpoints. Peers connect to Address:Port over UDP.",
                 "type": "string"
               },
               "port": {
@@ -200,7 +239,8 @@
           },
           "type": "array",
           "x-kubernetes-list-map-keys": [
-            "replica"
+            "replica",
+            "address"
           ],
           "x-kubernetes-list-type": "map"
         }
@@ -210,7 +250,6 @@
     }
   },
   "required": [
-    "metadata",
     "spec"
   ],
   "type": "object"

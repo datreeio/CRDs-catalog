@@ -22,13 +22,47 @@
         "clientCertificate": {
           "description": "ClientCertificate configures the operator to generate and renew a TLS client\ncertificate for this role, signed by the cluster's client CA. The certificate\nis stored in a Secret named `<databaserole-name>-client-cert`.\nRequires login to be true.",
           "properties": {
+            "duration": {
+              "description": "Duration is the lifetime of the generated client certificate, at least one\nminute. Expressed in Go duration units, so a day has to be written as\nhours: 90 days is `2160h`. Defaults to the operator's\n`CERTIFICATE_DURATION` setting (90 days).",
+              "type": "string"
+            },
             "enabled": {
               "default": true,
               "description": "Enabled turns on client certificate issuance for this role. When true,\nthe role must have login enabled. Defaults to true when the block is present.",
               "type": "boolean"
+            },
+            "renewBefore": {
+              "description": "RenewBefore is how long before expiry the certificate is renewed, in Go\nduration units, at most half of `duration` and only accepted together with\nit. Defaults to the operator's `EXPIRING_CHECK_THRESHOLD` setting (7 days),\ncapped at half the lifetime. Renewal generates a new private key along with\nthe new certificate.",
+              "type": "string"
             }
           },
           "type": "object",
+          "x-kubernetes-validations": [
+            {
+              "message": "duration must be expressed in Go duration units, where a day is not a unit: 90 days is 2160h",
+              "rule": "!has(self.duration) || self.duration.matches('^([0-9]+([.][0-9]+)?(ns|us|ms|s|m|h))+$')"
+            },
+            {
+              "message": "renewBefore must be expressed in Go duration units, where a day is not a unit: 7 days is 168h",
+              "rule": "!has(self.renewBefore) || self.renewBefore.matches('^([0-9]+([.][0-9]+)?(ns|us|ms|s|m|h))+$')"
+            },
+            {
+              "message": "renewBefore requires duration to be set",
+              "rule": "!has(self.renewBefore) || has(self.duration)"
+            },
+            {
+              "message": "renewBefore must be at most half of duration",
+              "rule": "!has(self.renewBefore) || !has(self.duration) || !self.renewBefore.matches('^([0-9]+([.][0-9]+)?(ns|us|ms|s|m|h))+$') || !self.duration.matches('^([0-9]+([.][0-9]+)?(ns|us|ms|s|m|h))+$') || duration(self.renewBefore) + duration(self.renewBefore) <= duration(self.duration)"
+            },
+            {
+              "message": "duration must be at least 1m",
+              "rule": "!has(self.duration) || !self.duration.matches('^([0-9]+([.][0-9]+)?(ns|us|ms|s|m|h))+$') || duration(self.duration) >= duration('1m')"
+            },
+            {
+              "message": "renewBefore must be at least 30s",
+              "rule": "!has(self.renewBefore) || !self.renewBefore.matches('^([0-9]+([.][0-9]+)?(ns|us|ms|s|m|h))+$') || duration(self.renewBefore) >= duration('30s')"
+            }
+          ],
           "additionalProperties": false
         },
         "cluster": {
@@ -110,6 +144,120 @@
           "description": "Name of the role",
           "type": "string"
         },
+        "password": {
+          "description": "Password configures how the operator manages the password of this role,\ninstead of requiring a pre-existing Secret through `passwordSecret` or\ndisabling it through `disablePassword`. Mutually exclusive with both.",
+          "properties": {
+            "criteria": {
+              "description": "Criteria constrains the generated password. Only meaningful when `mode`\nis `generate`.",
+              "properties": {
+                "allowRepeat": {
+                  "description": "AllowRepeat allows the same character to appear more than once in the\ngenerated password.",
+                  "type": "boolean"
+                },
+                "digits": {
+                  "description": "Digits is the number of digits in the generated password. Defaults to 25%\nof its length, and never to more than 10: unless `allowRepeat` is set, the\ngenerator cannot use the same digit twice.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "length": {
+                  "default": 24,
+                  "description": "Length of the generated password.",
+                  "maximum": 1024,
+                  "minimum": 8,
+                  "type": "integer"
+                },
+                "noUpper": {
+                  "description": "NoUpper disables uppercase characters in the generated password.",
+                  "type": "boolean"
+                },
+                "symbolCharacters": {
+                  "description": "SymbolCharacters is the set of symbols the generated password can draw\nfrom. Defaults to the symbols of the generator (``~!@#$%^&*()_+`-={}|[]\\:\"<>?,./``).\nOnly ASCII punctuation is accepted: a letter or a digit here would collide\nwith the rest of the password when `allowRepeat` is not set, and whitespace\nwould be trimmed away before the password is applied to the role.",
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\x7E]+$",
+                  "type": "string"
+                },
+                "symbols": {
+                  "description": "Symbols is the number of symbol characters in the generated password.\nDefaults to 0.",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "type": "object",
+              "x-kubernetes-validations": [
+                {
+                  "message": "the number of digits and symbols must not exceed the password length",
+                  "rule": "(has(self.digits) ? self.digits : (self.length / 4 > 10 ? 10 : self.length / 4)) + (has(self.symbols) ? self.symbols : 0) <= self.length"
+                },
+                {
+                  "message": "without allowRepeat the password cannot contain more letters than are available: 52, or 26 with noUpper. Shorten the length, or ask for more digits and symbols",
+                  "rule": "(has(self.allowRepeat) && self.allowRepeat) || self.length - (has(self.digits) ? self.digits : (self.length / 4 > 10 ? 10 : self.length / 4)) - (has(self.symbols) ? self.symbols : 0) <= ((has(self.noUpper) && self.noUpper) ? 26 : 52)"
+                },
+                {
+                  "message": "without allowRepeat the password cannot contain more than 10 digits",
+                  "rule": "(has(self.allowRepeat) && self.allowRepeat) || !has(self.digits) || self.digits <= 10"
+                },
+                {
+                  "message": "without allowRepeat the password cannot contain more symbols than the length of symbolCharacters (30 symbols by default)",
+                  "rule": "(has(self.allowRepeat) && self.allowRepeat) || !has(self.symbols) || self.symbols <= (has(self.symbolCharacters) ? size(self.symbolCharacters) : 30)"
+                }
+              ],
+              "additionalProperties": false
+            },
+            "duration": {
+              "description": "Duration is the lifetime of the generated password, at least one minute:\nonce it is reached, minus `renewBefore`, the operator generates a new\npassword and applies it to the role. When unset, the password is generated\nonce and never rotated. Only allowed when `mode` is `generate`, since\nnothing else here rotates a password.",
+              "type": "string"
+            },
+            "mode": {
+              "description": "Mode governs how the operator manages the password of this role, and is\nrequired whenever the `password` stanza is present: `generate` generates\nand rotates a password kept in a Secret the operator owns; `secret`\nreads the password from an existing Secret named by `secret`, without\ngenerating or owning one; `external` stops managing it, deleting any\nSecret previously generated and setting the password it held to NULL,\nwhile leaving a password it never generated untouched; `setNull` sets the\npassword of the role to NULL in PostgreSQL, disabling password\nauthentication for it. It has no default, since asking for a password\nwithout saying how it is managed is ambiguous, and cannot be removed\nonce set: the mode always has to say what happens to the password.",
+              "enum": [
+                "generate",
+                "secret",
+                "external",
+                "setNull"
+              ],
+              "type": "string"
+            },
+            "renewBefore": {
+              "description": "RenewBefore is how long before the end of its lifetime the password is\nrotated. Only meaningful together with `duration`, and it must be at most\nhalf of it, so that the password is not due for rotation as soon as it is\ngenerated. Defaults to the operator's `EXPIRING_CHECK_THRESHOLD` setting\n(7 days), capped at half of the lifetime. Only allowed when `mode` is\n`generate`, since nothing else here rotates a password.",
+              "type": "string"
+            },
+            "secret": {
+              "description": "Secret is the name of the Secret holding the password of this role: the\none the operator generates into and never overwrites if it does not own\n(when `mode` is `generate`, defaulting to `<databaserole-name>-password`),\nor an existing one to read the password from, required and never written\nto (when `mode` is `secret`). Only meaningful in those two modes.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object",
+          "x-kubernetes-validations": [
+            {
+              "message": "renewBefore requires duration, and must be at most half of it",
+              "rule": "!has(self.renewBefore) || (has(self.duration) && duration(self.renewBefore).getSeconds() * 2 <= duration(self.duration).getSeconds())"
+            },
+            {
+              "message": "duration must be at least 1m",
+              "rule": "!has(self.duration) || duration(self.duration) >= duration('1m')"
+            },
+            {
+              "message": "secret is required when mode is secret",
+              "rule": "self.mode != 'secret' || has(self.secret)"
+            },
+            {
+              "message": "secret is only meaningful when mode is generate or secret",
+              "rule": "self.mode == 'generate' || self.mode == 'secret' || !has(self.secret)"
+            },
+            {
+              "message": "criteria is only meaningful when mode is generate",
+              "rule": "self.mode == 'generate' || !has(self.criteria)"
+            },
+            {
+              "message": "duration and renewBefore are only meaningful when mode is generate",
+              "rule": "self.mode == 'generate' || (!has(self.duration) && !has(self.renewBefore))"
+            }
+          ],
+          "additionalProperties": false
+        },
         "passwordSecret": {
           "description": "Secret containing the password of the role (if present).\nIf null, the password will be ignored unless DisablePassword is set.\nWhen set, the secret must follow the `kubernetes.io/basic-auth` format\nand contain both a `username` and a `password` field.",
           "properties": {
@@ -133,7 +281,7 @@
           "type": "boolean"
         },
         "validUntil": {
-          "description": "Date and time after which the role's password is no longer valid.\nWhen omitted, the password will never expire (default).",
+          "description": "Date and time after which the role's password is no longer valid.\nWhen omitted, the password will never expire (default).\nOn a `DatabaseRole` whose password the operator generates with a\n`password.duration`, this is controlled by the operator instead: the role\nis valid until the generated password expires, and setting `validUntil`\nexplicitly is rejected.",
           "format": "date-time",
           "type": "string"
         }
@@ -179,6 +327,22 @@
         {
           "message": "clientCertificate requires the role to have login enabled",
           "rule": "!has(self.clientCertificate) || !self.clientCertificate.enabled || self.login"
+        },
+        {
+          "message": "password and passwordSecret are mutually exclusive",
+          "rule": "!has(self.password) || !has(self.passwordSecret)"
+        },
+        {
+          "message": "password and disablePassword are mutually exclusive",
+          "rule": "!has(self.password) || !has(self.disablePassword) || !self.disablePassword"
+        },
+        {
+          "message": "validUntil cannot be set when the operator generates a password with a duration: the expiration of the generated password is what the role is valid until",
+          "rule": "!has(self.validUntil) || !has(self.password) || self.password.mode != 'generate' || !has(self.password.duration)"
+        },
+        {
+          "message": "password cannot be removed once set: pick the mode that describes how the password is managed now, such as external",
+          "rule": "!has(oldSelf.password) || has(self.password)"
         }
       ],
       "additionalProperties": false
@@ -269,6 +433,37 @@
           "description": "A sequence number representing the latest\ndesired state that was synchronized",
           "format": "int64",
           "type": "integer"
+        },
+        "password": {
+          "description": "Password holds the observed state of the generated password, when password\ngeneration is enabled.",
+          "properties": {
+            "appliedExpiration": {
+              "description": "AppliedExpiration is the expiration last applied to the role as its\nVALID UNTIL, in RFC3339 format. Written by the instance manager, not the\noperator, and used to tell whether the role still needs to be applied\nafter `expiration` moved without the password Secret changing.",
+              "type": "string"
+            },
+            "expiration": {
+              "description": "Expiration is the time at which the generated password is considered\nexpired, in RFC3339 format: the operator rotates it `renewBefore` ahead of\nthat. It is empty when rotation is not enabled.",
+              "type": "string"
+            },
+            "issuedAt": {
+              "description": "IssuedAt is the time the current generated password was issued, in RFC3339\nformat. The expiration and rotation deadline are derived from it and the\nrole's current duration/renewBefore, recomputed on every reconciliation.",
+              "type": "string"
+            },
+            "message": {
+              "description": "Message contains a human-readable explanation of the current password\nstatus, such as why generation was skipped or why an existing Secret was\nleft untouched.",
+              "type": "string"
+            },
+            "pendingRevocation": {
+              "description": "PendingRevocation is set by the operator when it deleted the Secret\nholding a password it had generated, and the role stopped managing the\npassword instead of replacing it: the password is still set on the role\nin PostgreSQL and nothing can read it any more, so it has to be set to\nNULL. The instance manager clears it once it has done so.",
+              "type": "boolean"
+            },
+            "secretName": {
+              "description": "SecretName is the name of the Secret the password was generated into. The\noperator records it to recognize the Secret as its own once the role stops\ngenerating a password, or starts generating it somewhere else, and delete\nwhat it left behind.",
+              "type": "string"
+            }
+          },
+          "type": "object",
+          "additionalProperties": false
         },
         "secretResourceVersion": {
           "description": "SecretResourceVersion is the resource version of the password secret\nlast applied to the role; a change to it triggers reconciliation.",

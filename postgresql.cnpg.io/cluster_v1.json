@@ -963,12 +963,13 @@
                       "type": "array"
                     },
                     "compression": {
-                      "description": "Compress a backup file (a tar file per tablespace) while streaming it\nto the object store. Available options are empty string (no\ncompression, default), `gzip`, `bzip2`, `lz4`, and `snappy`.",
+                      "description": "Compress a backup file (a tar file per tablespace) while streaming it\nto the object store. Available options are empty string (no\ncompression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.",
                       "enum": [
                         "bzip2",
                         "gzip",
                         "lz4",
-                        "snappy"
+                        "snappy",
+                        "zstd"
                       ],
                       "type": "string"
                     },
@@ -1066,6 +1067,15 @@
                   "description": "HistoryTags is a list of key value pairs that will be passed to the\nBarman --history-tags option.",
                   "type": "object"
                 },
+                "s3AddressingStyle": {
+                  "description": "How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),\n`path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).\nRequires s3Credentials and Barman 3.18 or later.",
+                  "enum": [
+                    "auto",
+                    "virtual",
+                    "path"
+                  ],
+                  "type": "string"
+                },
                 "s3Credentials": {
                   "description": "The credentials to use to upload data to S3",
                   "properties": {
@@ -1132,6 +1142,25 @@
                     },
                     "sessionToken": {
                       "description": "The references to the session key",
+                      "properties": {
+                        "key": {
+                          "description": "The key to select",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "Name of the referent.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "name"
+                      ],
+                      "type": "object",
+                      "additionalProperties": false
+                    },
+                    "sseCustomerKey": {
+                      "description": "Reference to the secret holding the key for Server-Side Encryption with\nCustomer-provided keys (SSE-C): a base64-encoded 256-bit AES key.\nbarman-cloud uses it to encrypt the objects it uploads and to read them\nback. Meant for S3-compatible providers that only support SSE-C\n(e.g. Hetzner Object Storage). Cannot be combined with `encryption`.\nWorks with any authentication method. Changing the key makes the\nexisting objects unreadable: use a new `destinationPath` or `serverName`.",
                       "properties": {
                         "key": {
                           "description": "The key to select",
@@ -1215,6 +1244,14 @@
                 "destinationPath"
               ],
               "type": "object",
+              "x-kubernetes-validations": [
+                {
+                  "fieldPath": ".s3AddressingStyle",
+                  "message": "s3AddressingStyle requires s3Credentials",
+                  "reason": "FieldValueForbidden",
+                  "rule": "!has(self.s3AddressingStyle) || has(self.s3Credentials)"
+                }
+              ],
               "additionalProperties": false
             },
             "retentionPolicy": {
@@ -1312,6 +1349,10 @@
             "initdb": {
               "description": "Bootstrap the cluster via initdb",
               "properties": {
+                "allowPublicConnectToPostgres": {
+                  "description": "Allows the `PUBLIC` pseudo-role to keep the `CONNECT` privilege on the\n`postgres` database, as PostgreSQL grants it by default. When `false`\n(the default), the operator revokes it when the cluster is bootstrapped.\nIt only applies when the cluster is bootstrapped with `initdb`: the\nprivileges of existing databases are never changed.",
+                  "type": "boolean"
+                },
                 "builtinLocale": {
                   "description": "Specifies the locale name when the builtin provider is used.\nThis option requires `localeProvider` to be set to `builtin`.\nAvailable from PostgreSQL 17.",
                   "type": "string"
@@ -1678,6 +1719,13 @@
             "pg_basebackup": {
               "description": "Bootstrap the cluster taking a physical backup of another compatible\nPostgreSQL instance",
               "properties": {
+                "additionalArgs": {
+                  "description": "List of custom options to pass to the `pg_basebackup` command.\n\nIMPORTANT: Use with caution. The operator rejects the options it relies on,\nas listed in the bootstrap documentation, but it does not validate the\nothers, and some of them may still interfere with its intended\nfunctionality or design.\nYou are responsible for ensuring that the provided options are compatible\nwith your environment and PostgreSQL version.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "database": {
                   "description": "Name of the database used by the application. Default: `app`.",
                   "type": "string"
@@ -1704,6 +1752,35 @@
                   "description": "The name of the server of which we need to take a physical backup",
                   "minLength": 1,
                   "type": "string"
+                },
+                "tablespaceMapping": {
+                  "description": "Maps each tablespace declared in `spec.tablespaces` to its location\nin the source instance.",
+                  "items": {
+                    "description": "TablespaceMappingEntry maps a tablespace managed by CloudNativePG to the\nlocation of the same tablespace in the source instance of a `pg_basebackup`\nbootstrap.",
+                    "properties": {
+                      "name": {
+                        "description": "Name of the tablespace, as declared in `spec.tablespaces`.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "sourceLocation": {
+                        "description": "Absolute path of the tablespace in the source instance. It must not\ncontain the `=` or `\\` characters and must be unique among the entries.",
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "sourceLocation"
+                    ],
+                    "type": "object",
+                    "additionalProperties": false
+                  },
+                  "type": "array",
+                  "x-kubernetes-list-map-keys": [
+                    "name"
+                  ],
+                  "x-kubernetes-list-type": "map"
                 }
               },
               "required": [
@@ -2490,12 +2567,13 @@
                         "type": "array"
                       },
                       "compression": {
-                        "description": "Compress a backup file (a tar file per tablespace) while streaming it\nto the object store. Available options are empty string (no\ncompression, default), `gzip`, `bzip2`, `lz4`, and `snappy`.",
+                        "description": "Compress a backup file (a tar file per tablespace) while streaming it\nto the object store. Available options are empty string (no\ncompression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.",
                         "enum": [
                           "bzip2",
                           "gzip",
                           "lz4",
-                          "snappy"
+                          "snappy",
+                          "zstd"
                         ],
                         "type": "string"
                       },
@@ -2593,6 +2671,15 @@
                     "description": "HistoryTags is a list of key value pairs that will be passed to the\nBarman --history-tags option.",
                     "type": "object"
                   },
+                  "s3AddressingStyle": {
+                    "description": "How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),\n`path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).\nRequires s3Credentials and Barman 3.18 or later.",
+                    "enum": [
+                      "auto",
+                      "virtual",
+                      "path"
+                    ],
+                    "type": "string"
+                  },
                   "s3Credentials": {
                     "description": "The credentials to use to upload data to S3",
                     "properties": {
@@ -2659,6 +2746,25 @@
                       },
                       "sessionToken": {
                         "description": "The references to the session key",
+                        "properties": {
+                          "key": {
+                            "description": "The key to select",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Name of the referent.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ],
+                        "type": "object",
+                        "additionalProperties": false
+                      },
+                      "sseCustomerKey": {
+                        "description": "Reference to the secret holding the key for Server-Side Encryption with\nCustomer-provided keys (SSE-C): a base64-encoded 256-bit AES key.\nbarman-cloud uses it to encrypt the objects it uploads and to read them\nback. Meant for S3-compatible providers that only support SSE-C\n(e.g. Hetzner Object Storage). Cannot be combined with `encryption`.\nWorks with any authentication method. Changing the key makes the\nexisting objects unreadable: use a new `destinationPath` or `serverName`.",
                         "properties": {
                           "key": {
                             "description": "The key to select",
@@ -2742,6 +2848,14 @@
                   "destinationPath"
                 ],
                 "type": "object",
+                "x-kubernetes-validations": [
+                  {
+                    "fieldPath": ".s3AddressingStyle",
+                    "message": "s3AddressingStyle requires s3Credentials",
+                    "reason": "FieldValueForbidden",
+                    "rule": "!has(self.s3AddressingStyle) || has(self.s3Credentials)"
+                  }
+                ],
                 "additionalProperties": false
               },
               "connectionParameters": {
@@ -2962,6 +3076,12 @@
           },
           "type": "array"
         },
+        "immediateShutdownTimeout": {
+          "default": 30,
+          "description": "The time in seconds that is allowed for a PostgreSQL instance to stop\nafter an immediate shutdown request (used, for example, when a primary\nmust step down and cannot wait for a graceful shutdown). Once this time\nhas passed with PostgreSQL still running, the instance is considered\nunresponsive. Default value is 30 seconds.",
+          "format": "int32",
+          "type": "integer"
+        },
         "inheritedMetadata": {
           "description": "Metadata that will be inherited by all objects related to the Cluster",
           "properties": {
@@ -3090,7 +3210,7 @@
                     "type": "boolean"
                   },
                   "validUntil": {
-                    "description": "Date and time after which the role's password is no longer valid.\nWhen omitted, the password will never expire (default).",
+                    "description": "Date and time after which the role's password is no longer valid.\nWhen omitted, the password will never expire (default).\nOn a `DatabaseRole` whose password the operator generates with a\n`password.duration`, this is controlled by the operator instead: the role\nis valid until the generated password expires, and setting `validUntil`\nexplicitly is rejected.",
                     "format": "date-time",
                     "type": "string"
                   }
@@ -3368,13 +3488,13 @@
         },
         "maxSyncReplicas": {
           "default": 0,
-          "description": "The target value for the synchronous replication quorum, that can be\ndecreased if the number of ready standbys is lower than this.\nUndefined or 0 disable synchronous replication.",
+          "description": "The target value for the synchronous replication quorum, that can be\ndecreased if the number of ready standbys is lower than this.\nUndefined or 0 disable synchronous replication.\n\nDeprecated: this field will be removed in CloudNativePG 1.33.0.\nUse `.spec.postgresql.synchronous` instead.",
           "minimum": 0,
           "type": "integer"
         },
         "minSyncReplicas": {
           "default": 0,
-          "description": "Minimum number of instances required in synchronous replication with the\nprimary. Undefined or 0 allow writes to complete when no standby is\navailable.",
+          "description": "Minimum number of instances required in synchronous replication with the\nprimary. Undefined or 0 allow writes to complete when no standby is\navailable.\n\nDeprecated: this field will be removed in CloudNativePG 1.33.0.\nUse `.spec.postgresql.synchronous` instead.",
           "minimum": 0,
           "type": "integer"
         },
@@ -4114,7 +4234,7 @@
               "type": "array"
             },
             "syncReplicaElectionConstraint": {
-              "description": "Requirements to be met by sync replicas. This will affect how the \"synchronous_standby_names\" parameter will be\nset up.",
+              "description": "Requirements to be met by sync replicas. This will affect how the \"synchronous_standby_names\" parameter will be\nset up.\n\nThis field only applies to the legacy synchronous replication method.\n\nDeprecated: this field will be removed in CloudNativePG 1.33.0, along\nwith the method. Use the failure domain options of\n`.spec.postgresql.synchronous` instead.",
               "properties": {
                 "enabled": {
                   "description": "This flag enables the constraints for sync replicas",
@@ -4161,6 +4281,13 @@
                   ],
                   "type": "string"
                 },
+                "nodeFailureDomainKeys": {
+                  "description": "NodeFailureDomainKeys is a list of Node label keys used to define\nfailure domains. The values are read exclusively from the labels of the\nNode hosting each instance Pod: when a Node cannot be found (for\nexample, drained or deleted after the Pod was scheduled), the whole\ntopology extraction fails and the constraint is not applied. When set,\nthe operator selects synchronous replicas from instances running on\nnodes whose label values differ from the primary's node for all the\nspecified keys, so that synchronous replication spans failure domains\nsuch as availability zones or regions.\nWhen the replicas in failure domains different from the primary's are\nnot enough to satisfy the configured number of synchronous standbys,\nthe constraint is not applied and synchronous replicas are selected as\nif this field were not set.\nMutually exclusive with `podFailureDomainKeys`.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "number": {
                   "description": "Specifies the number of synchronous standby servers that\ntransactions must wait for responses from.",
                   "type": "integer",
@@ -4170,6 +4297,13 @@
                       "rule": "self > 0"
                     }
                   ]
+                },
+                "podFailureDomainKeys": {
+                  "description": "PodFailureDomainKeys is a list of Pod label keys used to define failure\ndomains. The values are read exclusively from the labels of each\ninstance Pod: a listed label that is not present on the Pod makes the\nwhole topology extraction fail, so that the constraint is not applied,\nand the Node hosting the Pod is never consulted. When\nset, the operator selects synchronous replicas from instances whose\nlabel values differ from the primary's for all the specified keys, so\nthat synchronous replication spans failure domains such as availability\nzones or regions. Starting from Kubernetes 1.35, the\n`topology.kubernetes.io/zone` and `topology.kubernetes.io/region`\nlabels are automatically copied from the Node onto each Pod at\nscheduling time.\nWhen the replicas in failure domains different from the primary's are\nnot enough to satisfy the configured number of synchronous standbys,\nthe constraint is not applied and synchronous replicas are selected as\nif this field were not set.\nMutually exclusive with `nodeFailureDomainKeys`.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "standbyNamesPost": {
                   "description": "A user-defined list of application names to be added to\n`synchronous_standby_names` after local cluster pods (the order is\nonly useful for priority-based synchronous replication).",
@@ -4195,12 +4329,22 @@
                 {
                   "message": "dataDurability set to 'preferred' requires empty 'standbyNamesPre' and empty 'standbyNamesPost'",
                   "rule": "self.dataDurability!='preferred' || ((!has(self.standbyNamesPre) || self.standbyNamesPre.size()==0) && (!has(self.standbyNamesPost) || self.standbyNamesPost.size()==0))"
+                },
+                {
+                  "message": "podFailureDomainKeys and nodeFailureDomainKeys are mutually exclusive",
+                  "rule": "!(has(self.podFailureDomainKeys) && self.podFailureDomainKeys.size() > 0 && has(self.nodeFailureDomainKeys) && self.nodeFailureDomainKeys.size() > 0)"
                 }
               ],
               "additionalProperties": false
             }
           },
           "type": "object",
+          "x-kubernetes-validations": [
+            {
+              "message": "syncReplicaElectionConstraint and synchronous failure domain keys are mutually exclusive",
+              "rule": "!(has(self.syncReplicaElectionConstraint) && self.syncReplicaElectionConstraint.enabled && has(self.synchronous) && ((has(self.synchronous.podFailureDomainKeys) && self.synchronous.podFailureDomainKeys.size() > 0) || (has(self.synchronous.nodeFailureDomainKeys) && self.synchronous.nodeFailureDomainKeys.size() > 0)))"
+            }
+          ],
           "additionalProperties": false
         },
         "primaryLease": {
@@ -4277,7 +4421,7 @@
                   "type": "integer"
                 },
                 "isolationCheck": {
-                  "description": "Configure the feature that extends the liveness probe for a primary\ninstance. In addition to the basic checks, this reports whether the\nprimary is isolated from the Kubernetes API server and from its\nreplicas, so the kubelet restarts it through the normal\ncontainer-termination path (a smart shutdown, bounded by\n`.spec.smartShutdownTimeout`) when a network partition or API\nunavailability is detected. Enabled by default.",
+                  "description": "Configure the primary isolation check, which stops a primary whose\nprimary lease has gone past its renew deadline without a successful\nrenewal, when at least one other instance is unreachable or names a\ndifferent target primary, so that it stops accepting writes it can no\nlonger safely serve. Its reaction time is set by the `primaryLease`\ntimings and by `requestTimeout`, not by the liveness probe settings this\nstanza lives under. Enabled by default.",
                   "properties": {
                     "connectionTimeout": {
                       "default": 1000,
@@ -4286,7 +4430,7 @@
                     },
                     "enabled": {
                       "default": true,
-                      "description": "Whether primary isolation checking is enabled for the liveness probe",
+                      "description": "Whether primary isolation checking is enabled. When disabled, an\nisolated primary is not stopped, but a primary that reaches a peer\nreporting a different target primary still is.",
                       "type": "boolean"
                     },
                     "requestTimeout": {
@@ -4981,6 +5125,14 @@
           "type": "object",
           "additionalProperties": false
         },
+        "resourcesUpdateStrategy": {
+          "description": "How changes to `resources` reach running instances: `recreate`\n(default) rolls the Pods, `inPlace` resizes them when possible and\nrolls them otherwise. `inPlace` requires Kubernetes 1.33 or later.",
+          "enum": [
+            "recreate",
+            "inPlace"
+          ],
+          "type": "string"
+        },
         "schedulerName": {
           "description": "If specified, the pod will be dispatched by specified Kubernetes\nscheduler. If not specified, the pod will be dispatched by the default\nscheduler. More info:\nhttps://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/",
           "type": "string"
@@ -5195,8 +5347,7 @@
           "additionalProperties": false
         },
         "smartShutdownTimeout": {
-          "default": 180,
-          "description": "The time in seconds that controls the window of time reserved for the smart shutdown of Postgres to complete.\nMake sure you reserve enough time for the operator to request a fast shutdown of Postgres\n(that is: `stopDelay` - `smartShutdownTimeout`). Default is 180 seconds.",
+          "description": "The time in seconds that controls the window of time reserved for the smart shutdown of Postgres to complete.\nMake sure you reserve enough time for the operator to request a fast shutdown of Postgres\n(that is: `stopDelay` - `smartShutdownTimeout`). The default is 0 seconds, which\nskips the smart shutdown and requests a fast shutdown right away.\nBefore version 1.31, the default was 180 seconds.",
           "format": "int32",
           "type": "integer"
         },
@@ -6103,6 +6254,53 @@
         "demotionToken": {
           "description": "DemotionToken is a JSON token containing the information\nfrom pg_controldata such as Database system identifier, Latest checkpoint's\nTimeLineID, Latest checkpoint's REDO location, Latest checkpoint's REDO\nWAL file, and Time of latest checkpoint",
           "type": "string"
+        },
+        "divergedInstances": {
+          "additionalProperties": {
+            "description": "DivergedInstanceStatus describes a non-primary instance that replayed WAL\npast the point where the current primary's timeline forked away from its\nown. See ClusterStatus.DivergedInstances. The details are those of the\nfirst report and are not updated afterwards.",
+            "properties": {
+              "detectedAt": {
+                "description": "DetectedAt is when the divergence was first reported.",
+                "type": "string"
+              },
+              "forkLSN": {
+                "description": "ForkLSN is where PrimaryTimeLineID forked away from TimeLineID. Empty\nwhen TimeLineID is not an ancestor of PrimaryTimeLineID at all.",
+                "type": "string"
+              },
+              "parked": {
+                "description": "Parked is true once the operator has recorded the PGDATA PVC of the\ninstance and keeps the instance fenced.",
+                "type": "boolean"
+              },
+              "primaryTimeLineID": {
+                "description": "PrimaryTimeLineID is the newest timeline the instance had learned\nabout from the primary, and could not switch to, when the divergence\nwas first reported.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "pvcUID": {
+                "description": "PVCUID is the UID of the instance's PGDATA PersistentVolumeClaim when\nit was parked. A different UID means the data was rebuilt, for example\nby `kubectl cnpg destroy`. A Pod recreated over the same PVC stays\ncontained.",
+                "type": "string"
+              },
+              "replayLSN": {
+                "description": "ReplayLSN is how far the instance had replayed when the divergence\nwas first reported. Together with ForkLSN it bounds the WAL\n(ForkLSN, ReplayLSN] the instance held that the primary did not.",
+                "type": "string"
+              },
+              "timeLineID": {
+                "description": "TimeLineID is the timeline of the WAL the instance held when the\ndivergence was first reported.",
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "detectedAt",
+              "primaryTimeLineID",
+              "replayLSN",
+              "timeLineID"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          },
+          "description": "DivergedInstances reports the non-primary instances that replayed WAL\npast the point where the current primary's timeline forked away from\ntheirs, so they can never follow it again. Each instance detects this\nfrom its own pg_wal. The operator fences it and drops its replication\nslot on the primary. The entry is removed when the instance stops\nreporting a divergence or, once parked, when its PGDATA PVC is replaced\nor removed.",
+          "type": "object"
         },
         "firstRecoverabilityPoint": {
           "description": "The first recoverability point, stored as a date in RFC3339 format.\nThis field is calculated from the content of FirstRecoverabilityPointByMethod.\n\nDeprecated: the field is not set for backup plugins.",

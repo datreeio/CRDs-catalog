@@ -19,28 +19,70 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Attributes is a map of user attributes.",
+          "description": "Attributes is a map of user attributes.\nDeprecated: Use AttributesV2 instead.",
           "nullable": true,
           "type": "object"
         },
+        "attributesV2": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "AttributesV2 is a map of user attributes. Each attribute can have multiple values.\nKeycloak 24 and later store only attributes the realm user profile allows. Realms created on\nKeycloak 24+ allow none by default: set userProfileConfig.unmanagedAttributePolicy to ADMIN_EDIT\nor ENABLED on the realm, or declare the attributes in userProfileConfig.attributes.\nValues Keycloak did not store as specified are reported in status; removal of a whole attribute is not checked.\nlocale is stored only when the realm has internationalization enabled.",
+          "nullable": true,
+          "type": "object"
+        },
+        "clientRoles": {
+          "description": "ClientRoles is a list of client roles assigned to user.",
+          "items": {
+            "properties": {
+              "clientId": {
+                "description": "ClientID is a client ID.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "roles": {
+                "description": "Roles is a list of client roles names assigned to user.\nOmit the field to leave this client's role mappings unmanaged; set it to an empty list to\nremove every mapping for the client.",
+                "items": {
+                  "type": "string"
+                },
+                "nullable": true,
+                "type": "array"
+              }
+            },
+            "required": [
+              "clientId"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          },
+          "nullable": true,
+          "type": "array"
+        },
         "email": {
-          "description": "Email is a user email.",
+          "description": "Email is a user email.\nOmitted: the operator does not change the email of an existing user.\nSet: written on create and on update. Set to an empty string to clear the value in Keycloak;\nan empty string fails when the realm user profile requires the attribute.",
           "type": "string"
         },
         "emailVerified": {
-          "description": "EmailVerified is a user email verified flag.",
+          "description": "EmailVerified is a user email verified flag.\nOmitted: a new user is created unverified; the operator does not change the flag of an existing user.\nSet: written on create, and on update when it differs from Keycloak.",
           "type": "boolean"
         },
         "enabled": {
-          "description": "Enabled is a user enabled flag.",
+          "description": "Enabled is a user enabled flag.\nOmitted: a new user is created enabled; the operator does not change the flag of an existing user.\nSet: written on create, and on update when it differs from Keycloak.",
           "type": "boolean"
         },
         "firstName": {
-          "description": "FirstName is a user first name.",
+          "description": "FirstName is a user first name.\nOmitted: the operator does not change the first name of an existing user.\nSet: written on create and on update. Set to an empty string to clear the value in Keycloak;\nan empty string fails when the realm user profile requires the attribute.",
           "type": "string"
         },
         "groups": {
-          "description": "Groups is a list of groups assigned to user.",
+          "description": "Groups is a list of groups assigned to user.\nEach entry is either a plain group name (e.g. \"developers\") or a slash-separated\npath (e.g. \"/developers\", \"/parent/child\"), where each segment represents a level\nin the group hierarchy.\nA plain name resolves against top-level groups only, because the Keycloak name search\nreturns the top-level ancestor of a match. Use a path to reference a nested group.\nOmit the field to leave the user's group memberships unmanaged; set it to an empty list\nto remove every membership.",
+          "example": [
+            "developers",
+            "/parent/child"
+          ],
           "items": {
             "type": "string"
           },
@@ -48,7 +90,7 @@
           "type": "array"
         },
         "identityProviders": {
-          "description": "IdentityProviders linked to the user.",
+          "description": "IdentityProviders is a list of identity providers aliases linked to the user.\nOmit the field to leave the links unmanaged. Set it to an empty list to unlink every identity provider.\nWith reconciliationStrategy addOnly, the listed providers are linked and no link is removed.",
           "items": {
             "type": "string"
           },
@@ -61,7 +103,7 @@
           "type": "boolean"
         },
         "lastName": {
-          "description": "LastName is a user last name.",
+          "description": "LastName is a user last name.\nOmitted: the operator does not change the last name of an existing user.\nSet: written on create and on update. Set to an empty string to clear the value in Keycloak;\nan empty string fails when the realm user profile requires the attribute.",
           "type": "string"
         },
         "password": {
@@ -79,6 +121,11 @@
             "name": {
               "description": "Name is the name of the secret.",
               "type": "string"
+            },
+            "temporary": {
+              "default": false,
+              "description": "Temporary indicates whether the password is temporary.\nA temporary password is written once per source: Secret name, key, temporary flag and target user.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -112,11 +159,11 @@
           "additionalProperties": false
         },
         "reconciliationStrategy": {
-          "description": "ReconciliationStrategy is a strategy for reconciliation. Possible values: full, create-only.\nDefault value: full. If set to create-only, user will be created only if it does not exist. If user exists, it will not be updated.\nIf set to full, user will be created if it does not exist, or updated if it exists.",
+          "description": "ReconciliationStrategy is a strategy for reconciliation. Possible values: full, addOnly.\nDefault value: full. Both values create the user when it does not exist and update an existing user.\nfull: a set roles, groups, identityProviders or requiredUserActions list holds exactly its entries,\nand so do the roles of each clientRoles entry that sets roles. A non-empty attributesV2 holds exactly its keys.\nrequiredUserActions keeps UPDATE_PASSWORD held in Keycloak.\naddOnly: the listed entries are added and none is removed; attributesV2 values are merged.\nBoth values: a clientRoles entry without roles and an empty attributesV2 change nothing;\nset scalar fields are written.",
           "type": "string"
         },
         "requiredUserActions": {
-          "description": "RequiredUserActions is required action when user log in, example: CONFIGURE_TOTP, UPDATE_PASSWORD, UPDATE_PROFILE, VERIFY_EMAIL.",
+          "description": "RequiredUserActions is a list of actions the user must complete at the next login,\nfor example CONFIGURE_TOTP, UPDATE_PASSWORD, UPDATE_PROFILE, VERIFY_EMAIL.\nOmit the field to leave the user's required actions unmanaged; set it to an empty list to\nremove every required action. When set, an action not listed is removed, except UPDATE_PASSWORD held in Keycloak.\nWith reconciliationStrategy addOnly, the listed actions are added and no action is removed.\nA listed action is set again on each reconcile, also after the user completed it.",
           "items": {
             "type": "string"
           },
@@ -124,7 +171,7 @@
           "type": "array"
         },
         "roles": {
-          "description": "Roles is a list of roles assigned to user.",
+          "description": "Roles is a list of realm roles assigned to user.\nOmit the field to leave the user's realm roles unmanaged; set it to an empty list to\nremove every realm role.",
           "items": {
             "type": "string"
           },
@@ -146,9 +193,74 @@
     "status": {
       "description": "KeycloakRealmUserStatus defines the observed state of KeycloakRealmUser.",
       "properties": {
+        "conditions": {
+          "description": "Conditions represent the latest available observations of an object's state.",
+          "items": {
+            "description": "Condition contains details for one aspect of the current state of this API Resource.",
+            "properties": {
+              "lastTransitionTime": {
+                "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "message is a human readable message indicating details about the transition.\nThis may be an empty string.",
+                "maxLength": 32768,
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "observedGeneration represents the .metadata.generation that the condition was set based upon.\nFor instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date\nwith respect to the current state of the instance.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "description": "reason contains a programmatic identifier indicating the reason for the condition's last transition.\nProducers of specific condition types may define expected values and meanings for this field,\nand whether the values are considered a guaranteed API.\nThe value should be a CamelCase string.\nThis field may not be empty.",
+                "maxLength": 1024,
+                "minLength": 1,
+                "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$",
+                "type": "string"
+              },
+              "status": {
+                "description": "status of the condition, one of True, False, Unknown.",
+                "enum": [
+                  "True",
+                  "False",
+                  "Unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "type of condition in CamelCase or in foo.example.com/CamelCase.",
+                "maxLength": 316,
+                "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "lastTransitionTime",
+              "message",
+              "reason",
+              "status",
+              "type"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          },
+          "nullable": true,
+          "type": "array"
+        },
         "failureCount": {
           "format": "int64",
           "type": "integer"
+        },
+        "lastSyncedPasswordSecretVersion": {
+          "description": "LastSyncedPasswordSecretVersion stores the ResourceVersion of the password secret\nthat was last written to Keycloak. Read for upgrade adoption of users synced before passwordSecretHash.",
+          "type": "string"
+        },
+        "passwordSecretHash": {
+          "description": "PasswordSecretHash is a hash of the passwordSecret source written to Keycloak or adopted on upgrade:\nSecret name, key, temporary flag, realm name and Keycloak user ID,\nplus the Secret UID and resourceVersion for a non-temporary password.\nIt contains no secret-derived data.\nEmpty when the password comes from spec.password or no password was written from passwordSecret.",
+          "type": "string"
         },
         "value": {
           "type": "string"

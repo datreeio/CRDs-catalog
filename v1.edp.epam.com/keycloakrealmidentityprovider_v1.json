@@ -19,6 +19,10 @@
           "description": "AddReadTokenRoleOnCreate is a flag to add read token role on create.",
           "type": "boolean"
         },
+        "adminFineGrainedPermissionsEnabled": {
+          "description": "AdminFineGrainedPermissionsEnabled enable/disable fine-grained admin permissions for an identity provider.\nFeature flag admin-fine-grained-authz:v1 should be enabled in Keycloak server.\nImportant: FGAP:V1 Keycloak feature remains in preview and may be deprecated and removed in a future releases.",
+          "type": "boolean"
+        },
         "alias": {
           "description": "Alias is a alias of identity provider.",
           "type": "string"
@@ -50,12 +54,16 @@
           "description": "FirstBrokerLoginFlowAlias is a first broker login flow alias.",
           "type": "string"
         },
+        "hideOnLogin": {
+          "description": "HideOnLogin is a flag to hide the idp from the login page.\nIf hidden, login with this provider is possible only if requested explicitly, for example using the 'kc_idp_hint' parameter.",
+          "type": "boolean"
+        },
         "linkOnly": {
           "description": "LinkOnly is a flag to link only.",
           "type": "boolean"
         },
         "mappers": {
-          "description": "Mappers is a list of identity provider mappers.",
+          "description": "Mappers is a list of identity provider mappers.\nOmitted: existing mappers are left untouched. Set (even empty): the operator owns mapper state and removes mappers absent from the list.",
           "items": {
             "properties": {
               "config": {
@@ -67,23 +75,63 @@
                 "type": "object"
               },
               "identityProviderAlias": {
-                "description": "IdentityProviderAlias is a identity provider alias.",
+                "description": "IdentityProviderAlias is the alias of the identity provider that owns the mapper.\nLeave it empty or set it to spec.alias. Any other value fails the reconcile before any Keycloak write.\nThe operator always sends spec.alias.\n\nDeprecated: omit this field. It will be removed in a future API version.",
                 "type": "string"
               },
               "identityProviderMapper": {
-                "description": "IdentityProviderMapper is a identity provider mapper.",
+                "description": "IdentityProviderMapper is the mapper type (Keycloak provider ID), for example hardcoded-attribute-idp-mapper.",
+                "minLength": 1,
                 "type": "string"
               },
               "name": {
-                "description": "Name is a name of identity provider mapper.",
+                "description": "Name is the mapper name. The operator matches Keycloak mappers by name.\nMust be unique in the list; a duplicate fails the reconcile.",
+                "minLength": 1,
                 "type": "string"
               }
             },
+            "required": [
+              "identityProviderMapper",
+              "name"
+            ],
             "type": "object",
             "additionalProperties": false
           },
           "nullable": true,
           "type": "array"
+        },
+        "permission": {
+          "description": "Permission is a identity provider permissions configuration",
+          "nullable": true,
+          "properties": {
+            "scopePermissions": {
+              "description": "ScopePermissions mapping of scope and the policies attached",
+              "items": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "policies": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object",
+                "additionalProperties": false
+              },
+              "type": "array"
+            }
+          },
+          "type": "object",
+          "additionalProperties": false
+        },
+        "postBrokerLoginFlowAlias": {
+          "description": "PostBrokerLoginFlowAlias is a post broker login flow alias.",
+          "type": "string"
         },
         "providerId": {
           "description": "ProviderID is a provider ID of identity provider.",
@@ -134,7 +182,16 @@
     "status": {
       "description": "KeycloakRealmIdentityProviderStatus defines the observed state of KeycloakRealmIdentityProvider.",
       "properties": {
+        "configSecretsHash": {
+          "description": "ConfigSecretsHash is a hash of referenced secret versions from the last successful reconcile; it contains no secret-derived data.",
+          "type": "string"
+        },
         "failureCount": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "observedGeneration": {
+          "description": "ObservedGeneration is the generation last successfully reconciled to Keycloak.",
           "format": "int64",
           "type": "integer"
         },

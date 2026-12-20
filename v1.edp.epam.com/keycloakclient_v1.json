@@ -16,7 +16,7 @@
       "description": "KeycloakClientSpec defines the desired state of KeycloakClient.",
       "properties": {
         "adminFineGrainedPermissionsEnabled": {
-          "description": "AdminFineGrainedPermissionsEnabled enable/disable fine-grained admin permissions for a client.",
+          "description": "AdminFineGrainedPermissionsEnabled enable/disable fine-grained admin permissions for a client.\nFeature flag admin-fine-grained-authz:v1 should be enabled in Keycloak server.\nImportant: FGAP:V1 Keycloak feature remains in preview and may be deprecated and removed in a future releases.",
           "type": "boolean"
         },
         "adminUrl": {
@@ -26,6 +26,18 @@
         "advancedProtocolMappers": {
           "description": "AdvancedProtocolMappers is a flag to enable advanced protocol mappers.",
           "type": "boolean"
+        },
+        "advancedSettings": {
+          "description": "AdvancedSettings contains advanced client configuration.",
+          "properties": {
+            "accessTokenLifespan": {
+              "description": "AccessTokenLifespan is the access token lifespan in seconds for this client.\nOverrides the realm-level access token lifespan.\nIf not set, the realm default is used.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object",
+          "additionalProperties": false
         },
         "attributes": {
           "additionalProperties": {
@@ -95,7 +107,8 @@
                       "type": "string"
                     },
                     "nullable": true,
-                    "type": "array"
+                    "type": "array",
+                    "x-kubernetes-list-type": "set"
                   },
                   "resources": {
                     "description": "Resources is a list of resources names.\nSpecifies that this permission must be applied to all resource instances of a given type.",
@@ -107,7 +120,8 @@
                       "type": "string"
                     },
                     "nullable": true,
-                    "type": "array"
+                    "type": "array",
+                    "x-kubernetes-list-type": "set"
                   },
                   "scopes": {
                     "description": "Scopes is a list of authorization scopes names.\nSpecifies that this permission must be applied to one or more scopes.",
@@ -119,7 +133,8 @@
                       "type": "string"
                     },
                     "nullable": true,
-                    "type": "array"
+                    "type": "array",
+                    "x-kubernetes-list-type": "set"
                   },
                   "type": {
                     "description": "Type is a permission type.",
@@ -137,7 +152,11 @@
                 "type": "object",
                 "additionalProperties": false
               },
-              "type": "array"
+              "type": "array",
+              "x-kubernetes-list-map-keys": [
+                "name"
+              ],
+              "x-kubernetes-list-type": "map"
             },
             "policies": {
               "items": {
@@ -157,7 +176,8 @@
                         "items": {
                           "type": "string"
                         },
-                        "type": "array"
+                        "type": "array",
+                        "x-kubernetes-list-type": "set"
                       }
                     },
                     "required": [
@@ -178,11 +198,59 @@
                         "items": {
                           "type": "string"
                         },
-                        "type": "array"
+                        "type": "array",
+                        "x-kubernetes-list-type": "set"
                       }
                     },
                     "required": [
                       "clients"
+                    ],
+                    "type": "object",
+                    "additionalProperties": false
+                  },
+                  "clientScopePolicy": {
+                    "description": "ClientScopePolicy is a client scope policy settings.",
+                    "properties": {
+                      "clientScopes": {
+                        "description": "ClientScopes is a list of realm client scopes. Each client scope must exist in the realm; manage it with a KeycloakClientScope.",
+                        "example": [
+                          {
+                            "name": "scope1",
+                            "required": true
+                          },
+                          {
+                            "name": "scope2"
+                          }
+                        ],
+                        "items": {
+                          "description": "ClientScopeDefinition represents a client scope in a ClientScopePolicyData.",
+                          "properties": {
+                            "name": {
+                              "description": "Name is a realm client scope name.",
+                              "example": "scope1",
+                              "type": "string"
+                            },
+                            "required": {
+                              "description": "Required is a flag that specifies whether the client scope is required.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "type": "object",
+                          "additionalProperties": false
+                        },
+                        "minItems": 1,
+                        "type": "array",
+                        "x-kubernetes-list-map-keys": [
+                          "name"
+                        ],
+                        "x-kubernetes-list-type": "map"
+                      }
+                    },
+                    "required": [
+                      "clientScopes"
                     ],
                     "type": "object",
                     "additionalProperties": false
@@ -226,7 +294,11 @@
                           "type": "object",
                           "additionalProperties": false
                         },
-                        "type": "array"
+                        "type": "array",
+                        "x-kubernetes-list-map-keys": [
+                          "name"
+                        ],
+                        "x-kubernetes-list-type": "map"
                       },
                       "groupsClaim": {
                         "description": "GroupsClaim is a group claim.\nIf defined, the policy will fetch user's groups from the given claim\nwithin an access token or ID token representing the identity asking permissions.\nIf not defined, user's groups are obtained from your realm configuration.",
@@ -287,7 +359,11 @@
                           "type": "object",
                           "additionalProperties": false
                         },
-                        "type": "array"
+                        "type": "array",
+                        "x-kubernetes-list-map-keys": [
+                          "name"
+                        ],
+                        "x-kubernetes-list-type": "map"
                       }
                     },
                     "required": [
@@ -297,7 +373,7 @@
                     "additionalProperties": false
                   },
                   "timePolicy": {
-                    "description": "ScopePolicy is a scope policy settings.",
+                    "description": "TimePolicy is a time policy settings.",
                     "properties": {
                       "dayMonth": {
                         "description": "Day defines the month which the policy MUST be granted.\nYou can also provide a range by filling the dayMonthEnd field.\nIn this case, permission is granted only if current month is between or equal to the two values you provided.",
@@ -358,6 +434,7 @@
                     "enum": [
                       "aggregate",
                       "client",
+                      "client-scope",
                       "group",
                       "role",
                       "time",
@@ -377,7 +454,8 @@
                         "items": {
                           "type": "string"
                         },
-                        "type": "array"
+                        "type": "array",
+                        "x-kubernetes-list-type": "set"
                       }
                     },
                     "required": [
@@ -394,7 +472,11 @@
                 "type": "object",
                 "additionalProperties": false
               },
-              "type": "array"
+              "type": "array",
+              "x-kubernetes-list-map-keys": [
+                "name"
+              ],
+              "x-kubernetes-list-type": "map"
             },
             "resources": {
               "items": {
@@ -454,13 +536,18 @@
                 "type": "object",
                 "additionalProperties": false
               },
-              "type": "array"
+              "type": "array",
+              "x-kubernetes-list-map-keys": [
+                "name"
+              ],
+              "x-kubernetes-list-type": "map"
             },
             "scopes": {
               "items": {
                 "type": "string"
               },
-              "type": "array"
+              "type": "array",
+              "x-kubernetes-list-type": "set"
             }
           },
           "type": "object",
@@ -484,9 +571,39 @@
           "type": "string"
         },
         "clientRoles": {
-          "description": "ClientRoles is a list of client roles names assigned to client.",
+          "description": "ClientRoles is a list of client roles names assigned to client.\nDeprecated: Use ClientRolesV2 instead.",
           "items": {
             "type": "string"
+          },
+          "nullable": true,
+          "type": "array"
+        },
+        "clientRolesV2": {
+          "description": "ClientRolesV2 is a list of client roles assigned to client.",
+          "items": {
+            "properties": {
+              "associatedClientRoles": {
+                "description": "AssociatedClientRoles is a list of client roles names associated with the current role.\nThese roles won't be created automatically, user should specify them separately in clientRolesV2.",
+                "items": {
+                  "type": "string"
+                },
+                "nullable": true,
+                "type": "array"
+              },
+              "description": {
+                "description": "Description is a client role description.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name is a client role name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object",
+            "additionalProperties": false
           },
           "nullable": true,
           "type": "array"
@@ -496,7 +613,7 @@
           "type": "boolean"
         },
         "defaultClientScopes": {
-          "description": "DefaultClientScopes is a list of default client scopes assigned to client.",
+          "description": "DefaultClientScopes is a list of client scope names linked to the client as default scopes.\nOmit the field to leave the default client scopes unmanaged.\nWith reconciliationStrategy full, the client keeps exactly the listed default scopes:\nevery other default scope is unlinked, including scopes Keycloak linked itself, such as the realm\ndefaults and service_account of a service-account client. An empty list unlinks every default scope.\nA listed scope linked as optional moves to default only in full mode with optionalClientScopes set;\notherwise it stays optional and the ClientScopesSynced message names it.\nWith addOnly the listed scopes are linked and none is unlinked.\nThe scopes must exist; create them with KeycloakClientScope. Names must not be empty or in both lists.",
           "items": {
             "type": "string"
           },
@@ -538,7 +655,7 @@
           "type": "string"
         },
         "optionalClientScopes": {
-          "description": "OptionalClientScopes is a list of optional client scopes assigned to client.",
+          "description": "OptionalClientScopes is a list of client scope names linked to the client as optional scopes.\nOmit the field to leave the optional client scopes unmanaged.\nWith reconciliationStrategy full, the client keeps exactly the listed optional scopes:\nevery other optional scope is unlinked, including scopes Keycloak linked itself, such as the realm\noptional scopes. An empty list unlinks every optional scope.\nA listed scope linked as default moves to optional only in full mode with defaultClientScopes set;\notherwise it stays default and the ClientScopesSynced message names it.\nKeycloak moves service_account back to default on every client update of a service-account client;\nlist it in defaultClientScopes.\nWith addOnly the listed scopes are linked and none is unlinked.\nThe scopes must exist; create them with KeycloakClientScope. Names must not be empty or in both lists.",
           "items": {
             "type": "string"
           },
@@ -581,7 +698,7 @@
           "type": "string"
         },
         "protocolMappers": {
-          "description": "ProtocolMappers is a list of protocol mappers assigned to client.",
+          "description": "ProtocolMappers is a list of protocol mappers assigned to client.\nOmit the field to leave the client's protocol mappers unmanaged; set it to an empty list to\nremove every protocol mapper. When set, a mapper not listed is removed unless\nreconciliationStrategy is addOnly.",
           "items": {
             "properties": {
               "config": {
@@ -639,11 +756,11 @@
           "additionalProperties": false
         },
         "realmRoles": {
-          "description": "RealmRoles is a list of realm roles assigned to client.",
+          "description": "RealmRoles is a list of realm roles to create in the client's realm.\nA role is created only if it does not exist; an existing role is never updated, and removing\nan entry does not delete the role. The roles are not assigned to the client.\n\nDeprecated: use KeycloakRealmRole instead; it takes over a role created by this field.\nThis field will be removed in a future API version.",
           "items": {
             "properties": {
               "composite": {
-                "description": "Composite is a realm composite role name.",
+                "description": "Composite is an existing realm role that the created role is added to as a composite.\nIf a KeycloakRealmRole with composite: true manages it, list the created role in its composites.",
                 "type": "string"
               },
               "name": {
@@ -669,7 +786,7 @@
           "type": "string"
         },
         "redirectUris": {
-          "description": "RedirectUris is a list of valid URI pattern a browser can redirect to after a successful login.\nSimple wildcards are allowed such as 'https://example.com/*'.\nRelative path can be specified too, such as /my/relative/path/*. Relative paths are relative to the client root URL.\nIf not specified, spec.webUrl + \"/*\" will be used.",
+          "description": "RedirectUris is a list of valid URI pattern a browser can redirect to after a successful login.\nSimple wildcards are allowed such as 'https://example.com/*'.\nRelative path can be specified too, such as /my/relative/path/*. Relative paths are relative to the client root URL.\nOmit the field to use spec.webUrl + \"/*\"; without spec.webUrl Keycloak keeps its current list.\nSet it to an empty list to remove every redirect URI.\nWith reconciliationStrategy addOnly, the listed URIs are added, URIs Keycloak already holds are kept,\nand an empty list changes nothing. The value derived from spec.webUrl is added the same way;\nafter a spec.webUrl change the old derived value stays.",
           "example": [
             "https://example.com/*",
             "/my/relative/path/*"
@@ -679,6 +796,48 @@
           },
           "nullable": true,
           "type": "array"
+        },
+        "scopeMappings": {
+          "description": "ScopeMappings lists the roles in this client's scope (dedicated scope). They limit token\nroles only when fullScopeAllowed is false. Omit the field to leave scope mappings unmanaged.",
+          "properties": {
+            "clientRoles": {
+              "description": "ClientRoles lists client roles in the client's scope, per client that owns them.\nA client not listed keeps its scope mappings. Each clientId appears at most once.",
+              "items": {
+                "properties": {
+                  "clientId": {
+                    "description": "ClientID is a client ID.",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "roles": {
+                    "description": "Roles is a list of client roles names assigned to user.\nOmit the field to leave this client's role mappings unmanaged; set it to an empty list to\nremove every mapping for the client.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "nullable": true,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "clientId"
+                ],
+                "type": "object",
+                "additionalProperties": false
+              },
+              "nullable": true,
+              "type": "array"
+            },
+            "realmRoles": {
+              "description": "RealmRoles is a list of realm role names in the client's scope.\nOmit the field to leave realm scope mappings unmanaged; set it to an empty list to remove\nevery realm scope mapping. The roles must exist; create them with KeycloakRealmRole.",
+              "items": {
+                "type": "string"
+              },
+              "nullable": true,
+              "type": "array"
+            }
+          },
+          "type": "object",
+          "additionalProperties": false
         },
         "secret": {
           "description": "Secret is kubernetes secret name where the client's secret will be stored.\nSecret should have the following format: $secretName:secretKey.\nIf not specified, a client secret will be generated and stored in a secret with the name keycloak-client-{metadata.name}-secret.\nIf keycloak client is public, secret property will be ignored.",
@@ -693,7 +852,18 @@
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "Attributes is a map of service account attributes.",
+              "description": "Attributes is a map of service account attributes.\nDeprecated: Use AttributesV2 instead.",
+              "nullable": true,
+              "type": "object"
+            },
+            "attributesV2": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": "AttributesV2 is a map of service account attributes.\nEach attribute can have multiple values.",
               "nullable": true,
               "type": "object"
             },
@@ -703,10 +873,11 @@
                 "properties": {
                   "clientId": {
                     "description": "ClientID is a client ID.",
+                    "minLength": 1,
                     "type": "string"
                   },
                   "roles": {
-                    "description": "Roles is a list of client roles names assigned to service account.",
+                    "description": "Roles is a list of client roles names assigned to user.\nOmit the field to leave this client's role mappings unmanaged; set it to an empty list to\nremove every mapping for the client.",
                     "items": {
                       "type": "string"
                     },
@@ -736,7 +907,7 @@
               "type": "array"
             },
             "realmRoles": {
-              "description": "RealmRoles is a list of realm roles assigned to service account.",
+              "description": "RealmRoles is a list of realm roles assigned to service account.\nOmit the field to leave the service account's realm roles unmanaged; set it to an empty\nlist to remove every realm role.",
               "items": {
                 "type": "string"
               },
@@ -757,7 +928,7 @@
           "type": "boolean"
         },
         "webOrigins": {
-          "description": "WebOrigins is a list of allowed CORS origins.\nTo permit all origins of Valid Redirect URIs, add '+'. This does not include the '*' wildcard though.\nTo permit all origins, explicitly add '*'.\nIf not specified, the value from `WebUrl` is used",
+          "description": "WebOrigins is a list of allowed CORS origins.\nTo permit all origins of Valid Redirect URIs, add '+'. This does not include the '*' wildcard though.\nTo permit all origins, explicitly add '*'.\nOmit the field to use spec.webUrl; with the defaulting webhook enabled, [spec.webUrl] is written into the spec.\nWithout spec.webUrl Keycloak keeps its current list.\nSet it to an empty list to remove every origin.\nWith reconciliationStrategy addOnly, the listed origins are added, origins Keycloak already holds are kept,\nand an empty list changes nothing. The value derived from spec.webUrl is added the same way;\nafter a spec.webUrl change the old derived value stays.",
           "example": [
             "https://example.com/*"
           ],
@@ -785,7 +956,73 @@
         "clientId": {
           "type": "string"
         },
+        "conditions": {
+          "description": "Conditions represent the latest available observations of an object's state.",
+          "items": {
+            "description": "Condition contains details for one aspect of the current state of this API Resource.",
+            "properties": {
+              "lastTransitionTime": {
+                "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "message is a human readable message indicating details about the transition.\nThis may be an empty string.",
+                "maxLength": 32768,
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "observedGeneration represents the .metadata.generation that the condition was set based upon.\nFor instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date\nwith respect to the current state of the instance.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "description": "reason contains a programmatic identifier indicating the reason for the condition's last transition.\nProducers of specific condition types may define expected values and meanings for this field,\nand whether the values are considered a guaranteed API.\nThe value should be a CamelCase string.\nThis field may not be empty.",
+                "maxLength": 1024,
+                "minLength": 1,
+                "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$",
+                "type": "string"
+              },
+              "status": {
+                "description": "status of the condition, one of True, False, Unknown.",
+                "enum": [
+                  "True",
+                  "False",
+                  "Unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "type of condition in CamelCase or in foo.example.com/CamelCase.",
+                "maxLength": 316,
+                "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "lastTransitionTime",
+              "message",
+              "reason",
+              "status",
+              "type"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          },
+          "nullable": true,
+          "type": "array"
+        },
+        "configSecretsHash": {
+          "description": "ConfigSecretsHash is a hash of referenced secret versions from the last successful reconcile; it contains no secret-derived data.",
+          "type": "string"
+        },
         "failureCount": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "observedGeneration": {
+          "description": "ObservedGeneration is the generation last successfully reconciled to Keycloak.",
           "format": "int64",
           "type": "integer"
         },

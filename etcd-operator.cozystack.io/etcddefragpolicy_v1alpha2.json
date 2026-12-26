@@ -1,0 +1,265 @@
+{
+  "description": "EtcdDefragPolicy is the Schema for the etcddefragpolicies API. It stamps out\nEtcdDefrag runs on a cron schedule so the operator drives recurring\ndefragmentation itself. Each run is a discrete, auditable EtcdDefrag owned by\nthe policy.",
+  "properties": {
+    "apiVersion": {
+      "description": "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+      "type": "string"
+    },
+    "kind": {
+      "description": "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+      "type": "string"
+    },
+    "metadata": {
+      "type": "object"
+    },
+    "spec": {
+      "description": "EtcdDefragPolicySpec is the desired state of an EtcdDefragPolicy: a recurring\nschedule that stamps out EtcdDefrag runs against one EtcdCluster, so the\noperator absorbs the cadence instead of relying on an external CronJob.",
+      "properties": {
+        "clusterRef": {
+          "description": "ClusterRef names the EtcdCluster (same namespace) each stamped EtcdDefrag\ntargets.",
+          "properties": {
+            "name": {
+              "default": "",
+              "description": "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+              "type": "string"
+            }
+          },
+          "type": "object",
+          "x-kubernetes-map-type": "atomic",
+          "additionalProperties": false
+        },
+        "concurrencyPolicy": {
+          "default": "Forbid",
+          "description": "ConcurrencyPolicy decides what a due tick does when a previous stamped run\nis still active. Defaults to Forbid.",
+          "enum": [
+            "Allow",
+            "Forbid"
+          ],
+          "type": "string"
+        },
+        "historyLimit": {
+          "description": "HistoryLimit caps how many finished (Complete/Failed) EtcdDefrags stamped\nby this policy are retained; the oldest beyond the limit are deleted.\nAbsent leaves cleanup to each run's ttlSecondsAfterFinished.",
+          "format": "int32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rule": {
+          "description": "Rule is stamped verbatim into each EtcdDefrag; it decides which members a\nrun touches. Absent stamps runs with no rule (the default gate).",
+          "properties": {
+            "all": {
+              "description": "All defragments every member unconditionally, regardless of size \u2014 the\nexplicit \"do it now\". Mutually exclusive with the threshold fields below.",
+              "type": "boolean"
+            },
+            "freeSpaceAbove": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "description": "FreeSpaceAbove defragments a member whose reclaimable space\n(DbSize-DbSizeInUse) exceeds this. The primary, always-applied gate.\nAbsent means the built-in default (200Mi).",
+              "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+              "x-kubernetes-int-or-string": true
+            },
+            "minReclaim": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "description": "MinReclaim floors the quota arm: even under quota pressure, skip a member\nthat would reclaim less than this. Only meaningful with QuotaUsageAbove,\nand must not exceed FreeSpaceAbove. Absent means the built-in default\n(32Mi).",
+              "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+              "x-kubernetes-int-or-string": true
+            },
+            "quotaUsageAbove": {
+              "description": "QuotaUsageAbove: when DbSize exceeds this fraction of the backend quota\n(approaching NOSPACE), lower the reclaimable floor to MinReclaim so small\nwins are taken under pressure. A member is never defragmented when its\nreclaimable space is below MinReclaim. Integer percent 1..99 with a \"%\"\nsuffix, e.g. \"80%\"; 100% is rejected because a backend never exceeds its\nquota (etcd raises NOSPACE first), so the arm could never fire.",
+              "pattern": "^[1-9][0-9]?%$",
+              "type": "string"
+            }
+          },
+          "type": "object",
+          "x-kubernetes-validations": [
+            {
+              "message": "rule.all cannot be combined with freeSpaceAbove/quotaUsageAbove/minReclaim",
+              "rule": "!(has(self.all) && self.all) || (!has(self.freeSpaceAbove) && !has(self.quotaUsageAbove) && !has(self.minReclaim))"
+            },
+            {
+              "message": "freeSpaceAbove must be greater than 0",
+              "rule": "!has(self.freeSpaceAbove) || quantity(string(self.freeSpaceAbove)).isGreaterThan(quantity('0'))"
+            },
+            {
+              "message": "minReclaim must be greater than 0",
+              "rule": "!has(self.minReclaim) || quantity(string(self.minReclaim)).isGreaterThan(quantity('0'))"
+            },
+            {
+              "message": "minReclaim is only meaningful with quotaUsageAbove",
+              "rule": "!has(self.minReclaim) || has(self.quotaUsageAbove)"
+            },
+            {
+              "message": "minReclaim must not exceed freeSpaceAbove",
+              "rule": "!(has(self.minReclaim) && has(self.freeSpaceAbove)) || quantity(string(self.minReclaim)).compareTo(quantity(string(self.freeSpaceAbove))) <= 0"
+            }
+          ],
+          "additionalProperties": false
+        },
+        "schedule": {
+          "description": "Schedule names when a run is stamped.",
+          "properties": {
+            "cron": {
+              "description": "Cron is a standard five-field cron expression (e.g. \"0 3 * * *\" for 03:00).\nDescriptors (@daily) and a TZ=/CRON_TZ= prefix are rejected; use Timezone\nfor the zone.",
+              "minLength": 1,
+              "type": "string",
+              "x-kubernetes-validations": [
+                {
+                  "message": "set the zone in schedule.timezone, not a TZ= prefix",
+                  "rule": "!self.contains('TZ=')"
+                }
+              ]
+            },
+            "timezone": {
+              "description": "Timezone is an IANA zone name (e.g. \"Europe/Moscow\") the cron expression is\nread in. Absent reads it in UTC.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cron"
+          ],
+          "type": "object",
+          "additionalProperties": false
+        },
+        "startingDeadlineSeconds": {
+          "description": "StartingDeadlineSeconds bounds how late a missed tick may still be started.\nIf the operator was down (or the tick forbidden) and more than this many\nseconds have passed since the scheduled time, that tick is skipped rather\nthan started late. Absent means no deadline.\n\nCapped at ten years: the value is multiplied out to a time.Duration, which\noverflows past ~292 years and wraps to a negative window that silently\nsuppresses every tick. Anything near the cap already means \"no deadline\".",
+          "format": "int64",
+          "maximum": 315360000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "suspend": {
+          "description": "Suspend pauses stamping. Runs already in flight are left alone. On resume\nthe single most recent missed tick may be stamped (subject to\nStartingDeadlineSeconds); earlier missed ticks are never replayed.",
+          "type": "boolean"
+        },
+        "ttlSecondsAfterFinished": {
+          "description": "TTLSecondsAfterFinished is stamped into each EtcdDefrag so a stamped run\ngarbage-collects itself once finished. Complements HistoryLimit.",
+          "format": "int32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clusterRef",
+        "schedule"
+      ],
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "message": "spec.clusterRef.name is required",
+          "rule": "size(self.clusterRef.name) != 0"
+        }
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "description": "EtcdDefragPolicyStatus is the observed state of an EtcdDefragPolicy.",
+      "properties": {
+        "active": {
+          "description": "Active references the stamped EtcdDefrags that have not yet finished.",
+          "items": {
+            "description": "LocalObjectReference contains enough information to let you locate the\nreferenced object inside the same namespace.",
+            "properties": {
+              "name": {
+                "default": "",
+                "description": "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                "type": "string"
+              }
+            },
+            "type": "object",
+            "x-kubernetes-map-type": "atomic",
+            "additionalProperties": false
+          },
+          "type": "array",
+          "x-kubernetes-list-type": "atomic"
+        },
+        "conditions": {
+          "description": "Conditions represent the latest observations \u2014 notably why stamping is\npaused (Suspended) or not happening (InvalidSchedule).",
+          "items": {
+            "description": "Condition contains details for one aspect of the current state of this API Resource.",
+            "properties": {
+              "lastTransitionTime": {
+                "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "message is a human readable message indicating details about the transition.\nThis may be an empty string.",
+                "maxLength": 32768,
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "observedGeneration represents the .metadata.generation that the condition was set based upon.\nFor instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date\nwith respect to the current state of the instance.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "description": "reason contains a programmatic identifier indicating the reason for the condition's last transition.\nProducers of specific condition types may define expected values and meanings for this field,\nand whether the values are considered a guaranteed API.\nThe value should be a CamelCase string.\nThis field may not be empty.",
+                "maxLength": 1024,
+                "minLength": 1,
+                "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$",
+                "type": "string"
+              },
+              "status": {
+                "description": "status of the condition, one of True, False, Unknown.",
+                "enum": [
+                  "True",
+                  "False",
+                  "Unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "type of condition in CamelCase or in foo.example.com/CamelCase.",
+                "maxLength": 316,
+                "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "lastTransitionTime",
+              "message",
+              "reason",
+              "status",
+              "type"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          },
+          "type": "array"
+        },
+        "lastScheduleTime": {
+          "description": "LastScheduleTime is the scheduled time of the most recent tick the policy\nstamped a run for, or consumed by skipping under ConcurrencyPolicy. It\nanchors the next tick, so a tick is never acted on twice. A tick dropped\nfor being too far in the past does not advance it; those are reported as\nMissedSchedule events.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "lastSuccessfulTime": {
+          "description": "LastSuccessfulTime is when a stamped run most recently reached Complete.",
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "x-kubernetes-validations": [
+    {
+      "message": "metadata.name must be 52 characters or fewer: it becomes a label value on each stamped EtcdDefrag",
+      "rule": "size(self.metadata.name) <= 52"
+    }
+  ]
+}

@@ -1,0 +1,258 @@
+{
+  "description": "EtcdSnapshot is the Schema for the etcdsnapshots API. It captures a one-shot\nsnapshot of an EtcdCluster to a destination (S3 or PVC).",
+  "properties": {
+    "apiVersion": {
+      "description": "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+      "type": "string"
+    },
+    "kind": {
+      "description": "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+      "type": "string"
+    },
+    "metadata": {
+      "type": "object"
+    },
+    "spec": {
+      "description": "EtcdSnapshotSpec defines a one-shot etcd snapshot of a cluster to a\ndestination. Snapshots are immutable: change the destination by creating a\nnew EtcdSnapshot.",
+      "properties": {
+        "clusterRef": {
+          "description": "ClusterRef names the EtcdCluster (same namespace) to snapshot.",
+          "properties": {
+            "name": {
+              "default": "",
+              "description": "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+              "type": "string"
+            }
+          },
+          "type": "object",
+          "x-kubernetes-map-type": "atomic",
+          "additionalProperties": false
+        },
+        "destination": {
+          "description": "Destination selects where the snapshot is stored (S3 or PVC).",
+          "properties": {
+            "pvc": {
+              "description": "PVC stores the snapshot on a PersistentVolumeClaim.",
+              "properties": {
+                "claimName": {
+                  "description": "ClaimName is the name of a PVC in the cluster's namespace.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "subPath": {
+                  "description": "SubPath is an optional subdirectory within the volume.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "claimName"
+              ],
+              "type": "object",
+              "additionalProperties": false
+            },
+            "s3": {
+              "description": "S3 stores the snapshot in an S3-compatible object store.",
+              "properties": {
+                "bucket": {
+                  "description": "Bucket is the destination bucket.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "caSecretRef": {
+                  "description": "CASecretRef selects a PEM CA bundle, in a Secret in the cluster's\nnamespace, that is trusted in addition to the system roots when verifying\nthe endpoint's certificate. Use it for an endpoint behind a private CA.\nThe Secret must exist: optional is refused.",
+                  "properties": {
+                    "key": {
+                      "description": "The key of the secret to select from.  Must be a valid secret key.",
+                      "type": "string"
+                    },
+                    "name": {
+                      "default": "",
+                      "description": "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                      "type": "string"
+                    },
+                    "optional": {
+                      "description": "Specify whether the Secret or its key must be defined",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "type": "object",
+                  "x-kubernetes-map-type": "atomic",
+                  "additionalProperties": false
+                },
+                "credentialsSecretRef": {
+                  "description": "CredentialsSecretRef references a Secret in the cluster's namespace\nholding AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY keys.",
+                  "properties": {
+                    "name": {
+                      "default": "",
+                      "description": "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object",
+                  "x-kubernetes-map-type": "atomic",
+                  "additionalProperties": false
+                },
+                "endpoint": {
+                  "description": "Endpoint is the S3 endpoint URL (e.g. \"https://s3.amazonaws.com\" or a\nMinIO/Ceph endpoint).",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "forcePathStyle": {
+                  "description": "ForcePathStyle selects path-style addressing (bucket in the path\nrather than the host). MinIO/Ceph typically require true.",
+                  "type": "boolean"
+                },
+                "insecureSkipTLSVerify": {
+                  "description": "InsecureSkipTLSVerify turns off verification of the endpoint's\ncertificate. Prefer CASecretRef; the two cannot be combined.",
+                  "type": "boolean"
+                },
+                "key": {
+                  "description": "Key is an optional object-key prefix within the bucket. The operator\nappends \"<snapshot-name>.db\".",
+                  "type": "string"
+                },
+                "region": {
+                  "description": "Region is the S3 region. Optional for endpoints that ignore it.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "bucket",
+                "credentialsSecretRef",
+                "endpoint"
+              ],
+              "type": "object",
+              "x-kubernetes-validations": [
+                {
+                  "message": "s3.caSecretRef and s3.insecureSkipTLSVerify are mutually exclusive",
+                  "rule": "!(has(self.caSecretRef) && has(self.insecureSkipTLSVerify) && self.insecureSkipTLSVerify)"
+                },
+                {
+                  "message": "s3.caSecretRef needs both name and key",
+                  "rule": "!has(self.caSecretRef) || (has(self.caSecretRef.name) && size(self.caSecretRef.name) > 0 && size(self.caSecretRef.key) > 0)"
+                },
+                {
+                  "message": "s3.caSecretRef cannot be optional: without the bundle the agent cannot verify the endpoint",
+                  "rule": "!has(self.caSecretRef) || !has(self.caSecretRef.optional) || !self.caSecretRef.optional"
+                }
+              ],
+              "additionalProperties": false
+            }
+          },
+          "type": "object",
+          "x-kubernetes-validations": [
+            {
+              "message": "exactly one of destination.s3 or destination.pvc must be set",
+              "rule": "has(self.s3) != has(self.pvc)"
+            }
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "clusterRef",
+        "destination"
+      ],
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "message": "spec is immutable; create a new EtcdSnapshot instead",
+          "rule": "self == oldSelf"
+        }
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "description": "EtcdSnapshotStatus is the observed state of an EtcdSnapshot.",
+      "properties": {
+        "artifact": {
+          "description": "Artifact is populated once the snapshot completes.",
+          "properties": {
+            "checksum": {
+              "description": "Checksum is \"<algo>:<hex>\", e.g. \"sha256:abc123...\".",
+              "type": "string"
+            },
+            "sizeBytes": {
+              "description": "SizeBytes is the snapshot size in bytes.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "uri": {
+              "description": "URI is the full snapshot location, e.g. \"s3://bucket/key.db\" or\n\"file:///snapshot/data/name.db\".",
+              "type": "string"
+            }
+          },
+          "required": [
+            "uri"
+          ],
+          "type": "object",
+          "additionalProperties": false
+        },
+        "conditions": {
+          "description": "Conditions represent the latest available observations.",
+          "items": {
+            "description": "Condition contains details for one aspect of the current state of this API Resource.",
+            "properties": {
+              "lastTransitionTime": {
+                "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "message is a human readable message indicating details about the transition.\nThis may be an empty string.",
+                "maxLength": 32768,
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "observedGeneration represents the .metadata.generation that the condition was set based upon.\nFor instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date\nwith respect to the current state of the instance.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "description": "reason contains a programmatic identifier indicating the reason for the condition's last transition.\nProducers of specific condition types may define expected values and meanings for this field,\nand whether the values are considered a guaranteed API.\nThe value should be a CamelCase string.\nThis field may not be empty.",
+                "maxLength": 1024,
+                "minLength": 1,
+                "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$",
+                "type": "string"
+              },
+              "status": {
+                "description": "status of the condition, one of True, False, Unknown.",
+                "enum": [
+                  "True",
+                  "False",
+                  "Unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "type of condition in CamelCase or in foo.example.com/CamelCase.",
+                "maxLength": 316,
+                "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "lastTransitionTime",
+              "message",
+              "reason",
+              "status",
+              "type"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          },
+          "type": "array"
+        },
+        "phase": {
+          "description": "Phase is the high-level lifecycle phase.",
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "additionalProperties": false
+    }
+  },
+  "type": "object"
+}
